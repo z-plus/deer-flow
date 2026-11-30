@@ -19,6 +19,7 @@ dependencies = [
     "python-dotenv",
     "starlette",
     "uvicorn",
+    "httpx[socks]"
 ]
 
 [project.scripts]

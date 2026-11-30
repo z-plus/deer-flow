@@ -266,11 +266,12 @@ class MemoryStreamBridge(StreamBridge):
         """
         if delay > 0:
             await asyncio.sleep(delay)
-        stream = self._get_or_create_stream(run_id)
+        stream = self._streams.get(run_id)
         if stream is None:
             return
         async with stream.condition:
             stream.retired = True
+            stream.start_offset += len(stream.events)
             stream.events.clear()
             # 二次校验，防止在处理clear的过程中，创建了新的流，替换旧的流，导致误删
             if self._streams.get(run_id) is stream:

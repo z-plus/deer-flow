@@ -145,7 +145,7 @@ async def create_stream_run(
 async def stream_run(run_id: str,
                      request: Request,
                      last_event_id: str | None = Header(default=None, alias="Last-Event-ID")) -> StreamingResponse:
-    """流式输出 Run 事件，返回agent的完整推理过程"""
+    """流式输出 Run 事件，返回agent的完整推理过程，也可以用来充好连"""
 
     manager = get_run_manager(request)
     if run_id:
@@ -185,3 +185,15 @@ async def stream_run(run_id: str,
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )
+
+@router.delete("/runs/{run_id}", response_model=RunResponse)
+async def cancel_run(run_id: str, request: Request) -> RunResponse:
+    """
+    取消正在运行的run的后台任务
+    """
+    manager = get_run_manager(request)
+    try:
+        snapshot = await manager.cancel_run(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return RunResponse.from_snapshot(snapshot)

@@ -19,6 +19,8 @@ harness/mini_deerflow/checkpoints/__init__.py
 harness/mini_deerflow/mcp/__init__.py
 harness/mini_deerflow/memory/__init__.py
 harness/mini_deerflow/middleware/__init__.py
+harness/mini_deerflow/middleware/guards.py
+harness/mini_deerflow/middleware/loop_detection.py
 harness/mini_deerflow/models/__init__.py
 harness/mini_deerflow/models/factory.py
 harness/mini_deerflow/models/provider_custom.py
@@ -26,6 +28,7 @@ harness/mini_deerflow/models/provider_deepseek.py
 harness/mini_deerflow/models/provider_openai.py
 harness/mini_deerflow/persistence/__init__.py
 harness/mini_deerflow/runtime/__init__.py
+harness/mini_deerflow/runtime/message_stream.py
 harness/mini_deerflow/runtime/runs.py
 harness/mini_deerflow/sandbox/__init__.py
 harness/mini_deerflow/skills/__init__.py
@@ -44,5 +47,7 @@ mini_deerflow_backend.egg-info/top_level.txt
 tests/test_cli.py
 tests/test_foundation.py
 tests/test_import_boundary.py
+tests/test_model_factory.py
 tests/test_project_structure.py
 tests/test_request_stream.py
+tests/test_run_reasoning.py

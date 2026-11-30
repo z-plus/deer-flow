@@ -4,7 +4,9 @@
 `examples/mini-deerflow-backend` 为参照。发行包名为 `mini-deerflow-teacher`，
 Python 导入包与目标项目一致，使用 `mini_deerflow`。
 
-## 当前进度：阶段 5（SSE、StreamBridge 与取消）
+## 当前进度：阶段 6 第一课（重复工具调用检测与工具异常处理）
+
+本课讲义见 [运行保护中间件](docs/stage-06-runtime-guards.md)。参照 DeerFlow 自定义中间件接入重复调用检测与工具异常处理，后续再学习 Token 和摘要。
 
 - Python 3.12 `harness/mini_deerflow` 布局
 - `harness` 与 `app` 的单向依赖边界

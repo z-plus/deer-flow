@@ -10,7 +10,7 @@ from mini_deerflow.agents import make_lead_agent
 from mini_deerflow.models import create_chat_model
 from mini_deerflow.runtime import RunManager
 from mini_deerflow.streaming import MemoryStreamBridge
-from mini_deerflow.tools import add
+from mini_deerflow.tools import add, multiply, division
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
@@ -36,12 +36,13 @@ async def lifespan(app: FastAPI):
     # 不在 Gateway 中重新实现 Agent 循环。
     app.state.agent = make_lead_agent(
         model=app.state.model,
-        tools=[add],
+        tools=[add, multiply, division],
         checkpointer=app.state.checkpointer,
     )
 
     # 4. RunManager 持有同一个 lead agent，负责所有 HTTP Run 的异步执行。
-    app.state.run_manager = RunManager(app.state.agent, bridge=MemoryStreamBridge())
+    app.state.stream_bridge = MemoryStreamBridge()
+    app.state.run_manager = RunManager(app.state.agent, bridge=app.state.stream_bridge)
 
     try:
         # yield 之后 FastAPI 开始接受请求，路由此时可以访问 app.state。
@@ -49,6 +50,7 @@ async def lifespan(app: FastAPI):
     finally:
         # 5. Gateway 关闭时先清理仍在执行的 Run，避免后台任务泄漏。
         await app.state.run_manager.aclose()
+        await app.state.stream_bridge.close()
 
 def create_app() -> FastAPI:
     """创建并配置 FastAPI Gateway；运行时对象由 lifespan 初始化。"""

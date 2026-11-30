@@ -6,6 +6,7 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from mini_deerflow.agents.thread_state import ThreadState
+from mini_deerflow.middleware import create_guard_middlewares
 
 
 SYSTEM_PROMPT = "你是一个人工智能助手，帮助用户准确地完成任务。"
@@ -23,6 +24,8 @@ def make_lead_agent(
     model: BaseChatModel,
     tools: Sequence[BaseTool],
     checkpointer: BaseCheckpointSaver | None = None,
+    loop_warn_threshold: int = 3,
+    loop_hard_limit: int = 5,
 ):
     """使用 LangChain ``create_agent`` 创建主 Agent。"""
 
@@ -33,6 +36,11 @@ def make_lead_agent(
         state_schema=ThreadState,
         context_schema=RequestContext,
         checkpointer=checkpointer,
+        # 运行保护由中间件提供，继续使用 create_agent() 管理 Agent 循环。
+        middleware=create_guard_middlewares(
+            warn_threshold=loop_warn_threshold,
+            hard_limit=loop_hard_limit,
+        ),
     )
 
 

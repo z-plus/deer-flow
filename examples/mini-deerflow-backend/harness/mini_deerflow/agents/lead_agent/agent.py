@@ -1,14 +1,23 @@
 from typing import Sequence, TypedDict
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware.types import StateT_co, ContextT
 from langchain_core.tools import BaseTool
 
 from mini_deerflow.agents.thread_state import ThreadState
+
+from mini_deerflow.middleware import create_guard_middlewares
+import os
 
 class RequestContext(TypedDict):
     thread_id: str
     user_id: str
 
+
+def _build_middleware() -> Sequence[AgentMiddleware[StateT_co, ContextT]]:
+    guard_middlewares = create_guard_middlewares()
+    return guard_middlewares
 
 def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer):
     """使用外部注入的模型、工具和检查点创建主 Agent。"""
@@ -21,6 +30,7 @@ def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer):
         context_schema=RequestContext,
         checkpointer=checkpointer,
         state_schema=ThreadState,
+        middleware=_build_middleware()
     )
 
 

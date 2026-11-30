@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
 _REASONING_BLOCK_TYPES = {"reasoning", "thinking"}
@@ -32,3 +32,15 @@ def message_chunk_to_stream_payload(message: AIMessage | AIMessageChunk) -> dict
     elif message.tool_calls:
         payload["tool_calls"] = message.tool_calls
     return payload
+
+
+def tool_message_to_stream_payload(message: ToolMessage) -> dict[str, Any]:
+    """把工具执行结果转换成前端可稳定展示的事件。"""
+
+    return {
+        "name": message.name or "tool",
+        "tool_call_id": message.tool_call_id,
+        "status": getattr(message, "status", "success"),
+        "content": message.content,
+        "artifact": getattr(message, "artifact", None),
+    }

@@ -201,6 +201,34 @@ cd frontend && pnpm rstest run <pattern>     # e.g. pnpm rstest run my-component
 - Changes → **[CHANGELOG.md](CHANGELOG.md)**
 - Cutting a release → **[RELEASING.md](RELEASING.md)**
 
+## Mini DeerFlow 教学项目原则
+
+以下规则适用于 `examples/mini-deerflow-teacher` 和
+`examples/mini-deerflow-backend` 的教学、实现、讲解与作业检查：
+
+- **与 DeerFlow 对齐是原则。** 每阶段开始前必须阅读当前仓库中对应的
+  DeerFlow 实现，核对真实入口、调用链、模块职责、生命周期、接口契约与
+  异常/取消语义，并在教学说明中标明对应源码。不得仅凭印象或通用教程设计。
+- 教学可以分阶段减少功能范围，但已纳入本阶段的能力必须形成可运行闭环。
+  可以简化生产部署依赖，不能以“教学”为由改变核心语义或留下半成品。
+  未实现的能力必须明确列为后续范围，不得宣称已与生产实现完整对齐。
+- DeerFlow 自定义实现的能力应参照其设计实现。例如工具错误处理、循环检测、
+  模型错误处理、Token 预算及摘要，不得擅自用语义不同的 LangChain 内置组件
+  替代。模型调用次数限制不能冒充循环检测。确需偏离时，必须先说明差异、
+  原因与影响并取得用户明确同意。
+- Agent 继续使用 LangChain `create_agent()` 及其中间件接入点；不手写
+  `StateGraph` 来替代。Gateway 遵循 DeerFlow 的 lifespan 初始化、共享服务
+  保存到 `app.state`、模块级 router 与按请求获取服务的流程。
+- `mini-deerflow-teacher` 是教学示例，`mini-deerflow-backend` 是用户提交的
+  作业。默认在 teacher 编写参考实现，在 backend 检查作业；修改作业需有
+  用户请求授权。代码注释和教学说明使用中文。
+- 验收要求必须与已提供的 teacher 和阶段讲义一致。发现 teacher 自身遗漏，
+  应先补齐参考实现并解释修改，再要求用户完成；不得把参考实现未覆盖的
+  要求直接作为作业不通过的理由。
+- 本教学项目按用户要求以代码正确性和真实调用行为验收，不强制单元测试或
+  test 类。验证结果必须区分代码检查、构建检查与真实运行，不能将前者描述
+  为后者。该例外不改变生产 `backend/` 的测试要求。
+
 ## Cross-Cutting Conventions
 
 Repo-wide conventions:

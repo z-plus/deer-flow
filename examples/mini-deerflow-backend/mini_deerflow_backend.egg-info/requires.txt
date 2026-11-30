@@ -8,6 +8,7 @@ pydantic
 python-dotenv
 starlette
 uvicorn
+httpx[socks]
 
 [dev]
 pytest>=9.0.3

@@ -60,7 +60,7 @@ class StreamBridge(abc.ABC):
         return (
             self._heartbeat_interval
             if value is None
-            else DEFAULT_HEARTBEAT_INTERVAL_SECONDS
+            else self._validate_heartbeat_interval(value)
         )
 
     @staticmethod

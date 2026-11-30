@@ -14,6 +14,7 @@ Requires-Dist: pydantic
 Requires-Dist: python-dotenv
 Requires-Dist: starlette
 Requires-Dist: uvicorn
+Requires-Dist: httpx[socks]
 Provides-Extra: dev
 Requires-Dist: pytest>=9.0.3; extra == "dev"
 
