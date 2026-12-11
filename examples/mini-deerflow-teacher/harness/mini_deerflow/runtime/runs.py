@@ -23,19 +23,21 @@ from mini_deerflow.streaming.base import StreamGap
 # 定义运行时类，调用方需要提供异步方法
 class AgentRuntime(Protocol):
     # 运行Agent时需要的最小异步方法
-    async def ainvoke(self,
-                      input: dict[str, Any],
-                      *,
-                      config: dict[str, Any],
-                      context: dict[str, str], ) -> dict[str, Any]: ...
+    async def ainvoke(
+        self,
+        input: dict[str, Any],
+        *,
+        config: dict[str, Any],
+        context: dict[str, str],
+    ) -> dict[str, Any]: ...
 
     def astream(
-            self,
-            input: dict[str, Any],
-            *,
-            config: dict[str, Any],
-            context: dict[str, str],
-            stream_mode: str | list[str],
+        self,
+        input: dict[str, Any],
+        *,
+        config: dict[str, Any],
+        context: dict[str, str],
+        stream_mode: str | list[str],
     ) -> AsyncIterator[Any]: ...
 
 
@@ -56,6 +58,7 @@ class RunNotFoundError(RuntimeError):
 @dataclass
 class RunSnapshot:
     """可安全返回给调用方的快照"""
+
     run_id: str
     thread_id: str
     user_id: str
@@ -68,7 +71,12 @@ class RunSnapshot:
 class RunManager:
     """在单进程内管理异步 Agent Run。"""
 
-    def __init__(self, agent: AgentRuntime, bridge: StreamBridge, stream_retention_seconds: float = 300):
+    def __init__(
+        self,
+        agent: AgentRuntime,
+        bridge: StreamBridge,
+        stream_retention_seconds: float = 300,
+    ):
         if stream_retention_seconds < 0:
             raise ValueError("事件保留时间不能小于 0")
         self._stream_retention_seconds = stream_retention_seconds
@@ -87,11 +95,9 @@ class RunManager:
         # StreamBridge 只传递事件，不负责 Run 状态和 Agent 执行。
         self._bridge = bridge
 
-    async def create_run(self,
-                         *,
-                         thread_id: str,
-                         user_id: str,
-                         message: str) -> RunSnapshot:
+    async def create_run(
+        self, *, thread_id: str, user_id: str, message: str
+    ) -> RunSnapshot:
         """创建Run 并立刻返回快照"""
 
         # 用户消息不能为空
@@ -101,9 +107,14 @@ class RunManager:
         run_id = uuid4().hex
         now = datetime.now(UTC)
         # 快照信息，表示agent正在排队运行中
-        snapshot = RunSnapshot(run_id=run_id, thread_id=thread_id, user_id=user_id, status=RunStatus.QUEUED,
-                               created_at=now,
-                               updated_at=now, )
+        snapshot = RunSnapshot(
+            run_id=run_id,
+            thread_id=thread_id,
+            user_id=user_id,
+            status=RunStatus.QUEUED,
+            created_at=now,
+            updated_at=now,
+        )
 
         # 加锁
         async with self._lock:
@@ -174,11 +185,14 @@ class RunManager:
     async def _execute(self, run_id: str, message: str) -> None:
         """在后台执行 Agent，并将成功或失败写回 Run 快照。"""
 
+        context = {}
         try:
             # 开始执行任务，更新快照状态
             await self._update(run_id, status=RunStatus.RUNNING)
             # 更新状态需要推送一个更新事件
-            await self._bridge.publish(run_id=run_id, event="status", data={"status": "running"})
+            await self._bridge.publish(
+                run_id=run_id, event="status", data={"status": "running"}
+            )
             snapshot = await self.get_run(run_id)
             # thread_id 同时进入 checkpoint 配置和业务 Context：前者用于恢复
             # 对话状态，后者供 Agent/中间件读取本次请求所属的用户与 thread。
@@ -193,7 +207,7 @@ class RunManager:
                 input={"messages": [HumanMessage(content=message)]},
                 config=thread_config,
                 context=context,
-                stream_mode=["messages", "values"]
+                stream_mode=["messages", "values"],
             )
             # messages 模式返回 (消息块, 元数据)。
             final_message = None
@@ -201,7 +215,11 @@ class RunManager:
                 if mode == "values":
                     # 最终 State 包含中间件生成的降级消息和清理后的工具调用。
                     messages = chunk.get("messages", [])
-                    final_message = messages[-1] if messages and isinstance(messages[-1], AIMessage) else None
+                    final_message = (
+                        messages[-1]
+                        if messages and isinstance(messages[-1], AIMessage)
+                        else None
+                    )
                     continue
                 message_chunk, _metadata = chunk
                 if isinstance(message_chunk, (AIMessage, AIMessageChunk)):
@@ -227,9 +245,14 @@ class RunManager:
                     "model_error": {
                         "reason": final_message.additional_kwargs.get("error_reason"),
                         "type": final_message.additional_kwargs.get("error_type"),
-                    } if final_message is not None and final_message.additional_kwargs.get("deerflow_error_fallback") else None,
-                    "final_content": final_message.content if final_message is not None else None,
-                }
+                    }
+                    if final_message is not None
+                    and final_message.additional_kwargs.get("deerflow_error_fallback")
+                    else None,
+                    "final_content": final_message.content
+                    if final_message is not None
+                    else None,
+                },
             )
 
         except asyncio.CancelledError:
@@ -251,16 +274,23 @@ class RunManager:
                 {"status": "failed", "error": str(exc) or type(exc).__name__},
             )
         finally:
+            # 取消/异常可能绕过图的 after_agent；幂等补齐 Sandbox 引用释放。
+            from mini_deerflow.sandbox.middleware import release_runtime_sandbox
+
+            try:
+                release_runtime_sandbox(context)
+            except Exception:
+                logging.exception("Sandbox 引用释放失败")
             # 无论成功、失败还是取消，消费者最终都能退出，而不会永久挂起。
             await self._bridge.publish_end(run_id)
             self._schedule_cleanup(run_id)
 
     async def _update(
-            self,
-            run_id: str,
-            *,
-            status: RunStatus,
-            error: str | None = None,
+        self,
+        run_id: str,
+        *,
+        status: RunStatus,
+        error: str | None = None,
     ) -> None:
         """在锁内原子更新 Run 的状态与结果。"""
 
@@ -279,15 +309,15 @@ class RunManager:
     #     async for event in self.stream(run_snapshot.run_id, last_event_id=None):
     #         yield event
 
-    async def stream(self, run_id: str, last_event_id: str | None = None) -> AsyncIterator[Any]:
+    async def stream(
+        self, run_id: str, last_event_id: str | None = None
+    ) -> AsyncIterator[Any]:
         await self.get_run(run_id)
         # 日志已回收时不能重新创建一个空流，否则订阅者会永久等待。
         if run_id in self._expired_streams:
             yield StreamGap(last_event_id, None, None)
             return
-        async for event in self._bridge.subscribe(
-                run_id,
-                last_event_id=last_event_id):
+        async for event in self._bridge.subscribe(run_id, last_event_id=last_event_id):
             yield event
 
     async def cancel_run(self, run_id: str) -> RunSnapshot:

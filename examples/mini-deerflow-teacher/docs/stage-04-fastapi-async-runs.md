@@ -222,8 +222,8 @@ RunManager 面向 `create_agent()` 返回对象的公开异步接口 `ainvoke()`
 
 ```powershell
 $env:OPENAI_API_KEY="你的 API Key"
-$env:MINI_DEERFLOW_MODEL_PROVIDER="openai"
-$env:MINI_DEERFLOW_MODEL_NAME="gpt-4.1-mini"
+# 首次复制 Teacher/config.example.yaml 为 Teacher/config.yaml，配置 model 节。
+# 当前 Teacher 已统一从 YAML 读取策略，详见 configuration.md。
 
 backend\.venv\Scripts\uvicorn.exe app.gateway.app:app `
   --app-dir examples\mini-deerflow-teacher

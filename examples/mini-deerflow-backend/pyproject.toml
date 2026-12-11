@@ -16,6 +16,7 @@ dependencies = [
     "langchain-openai>=1.2.1",
     "langgraph",
     "pydantic",
+    "pyyaml>=6.0",
     "python-dotenv",
     "starlette",
     "uvicorn",
@@ -30,7 +31,7 @@ dev = ["pytest>=9.0.3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["harness"]
+pythonpath = ["harness", "."]
 
 [tool.setuptools.packages.find]
 where = ["harness", "."]

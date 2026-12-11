@@ -2,7 +2,7 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 
-from mini_deerflow.agents import build_agent_graph
+from mini_deerflow.agents import make_lead_agent
 from mini_deerflow.checkpoints import create_memory_checkpointer, thread_config
 from mini_deerflow.tools import add
 
@@ -27,7 +27,7 @@ def test_same_thread_restores_previous_messages() -> None:
             AIMessage(content="你喜欢红色。"),
         ]
     )
-    agent = build_agent_graph(
+    agent = make_lead_agent(
         model=model,
         tools=[add],
         checkpointer=create_memory_checkpointer(),
@@ -60,7 +60,7 @@ def test_different_threads_keep_isolated_histories() -> None:
             AIMessage(content="线程 B 的回答"),
         ]
     )
-    agent = build_agent_graph(
+    agent = make_lead_agent(
         model=model,
         tools=[add],
         checkpointer=create_memory_checkpointer(),

@@ -16,3 +16,7 @@ class ThreadState(AgentState):
     model_calls: Annotated[int, operator.add]
     # 覆盖型字段：每次新摘要合并旧摘要后整体替换，随消息一起保存到 checkpoint。
     summary_text: str
+    # 每个 Run 启动时由 ThreadDataMiddleware 重算；不能当身份认证依据。
+    thread_data: dict[str, str]
+    # 仅保存可恢复的标识，实例归属仍由当前 Provider 与运行身份核对。
+    sandbox: dict[str, str]

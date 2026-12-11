@@ -2,7 +2,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import Field
 
-from mini_deerflow.agents import ThreadState, build_agent_graph
+from mini_deerflow.agents import ThreadState, make_lead_agent
 from mini_deerflow.tools import add
 
 
@@ -32,7 +32,7 @@ def test_create_agent_preserves_the_complete_tool_call_history() -> None:
             AIMessage(content="7 + 5 = 12"),
         ]
     )
-    agent = build_agent_graph(model=model, tools=[add])
+    agent = make_lead_agent(model=model, tools=[add])
 
     result: ThreadState = agent.invoke(
         {"messages": [HumanMessage(content="计算 7 + 5")]},
@@ -52,7 +52,7 @@ def test_create_agent_preserves_the_complete_tool_call_history() -> None:
 
 def test_create_agent_returns_a_direct_answer() -> None:
     model = ToolAwareFakeModel(responses=[AIMessage(content="直接回答")])
-    agent = build_agent_graph(model=model, tools=[add])
+    agent = make_lead_agent(model=model, tools=[add])
 
     result: ThreadState = agent.invoke(
         {"messages": [HumanMessage(content="你好")]},

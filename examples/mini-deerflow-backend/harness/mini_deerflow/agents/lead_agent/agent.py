@@ -1,37 +1,88 @@
+from __future__ import annotations
+
 from typing import Sequence, TypedDict
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import StateT_co, ContextT
+from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.base import BaseCheckpointSaver
+
 from langchain_core.tools import BaseTool
 
 from mini_deerflow.agents.thread_state import ThreadState
+from mini_deerflow.config import load_config
 
-from mini_deerflow.middleware import create_guard_middlewares
-import os
 
 class RequestContext(TypedDict):
+    """每次 Run 的身份上下文；工作目录中间件据此计算用户/thread 路径。"""
+
     thread_id: str
     user_id: str
 
 
-def _build_middleware(model=None) -> Sequence[AgentMiddleware[StateT_co, ContextT]]:
-    guard_middlewares = create_guard_middlewares(summary_model=model)
-    return guard_middlewares
+def _build_middleware(
+    model,
+    *,
+    config=None,
+    workspace_root=None,
+    summary_trigger_tokens=None,
+    loop_warn_threshold=None,
+    loop_hard_limit=None,
+):
+    """与作业一样从模型依赖组装中间件，目录根由 Gateway 启动配置注入。"""
+    # 延迟导入：中间件会使用 agents.thread_state，包初始化时不能反向
+    # 再导入尚未加载完的 guards；只有实际创建 Agent 才需要组装工厂。
+    from mini_deerflow.middleware import create_guard_middlewares
 
-def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer,
-                    ):
-    """使用外部注入的模型、工具和检查点创建主 Agent。"""
+    config = config if config is not None else load_config()
+    if workspace_root is not None:
+        from mini_deerflow.sandbox.sandbox_provider import get_sandbox_provider
 
-    # 模型由 Gateway lifespan 创建并传入，这里不能再次创建或覆盖。
-    return create_agent(
-        model=model,
-        tools=tools,
-        system_prompt=("你是一个人工智能助手，帮助我完成任务"),
-        context_schema=RequestContext,
-        checkpointer=checkpointer,
-        state_schema=ThreadState,
-        middleware=_build_middleware(model=model)
+        # 独立 Python 调用也走相同策略工厂；Gateway 已初始化时校验配置一致。
+        from dataclasses import replace
+
+        get_sandbox_provider(replace(config.sandbox_config(), base_dir=workspace_root))
+    return create_guard_middlewares(
+        config=config,
+        summary_model=model,
+        summary_trigger_tokens=summary_trigger_tokens,
+        warn_threshold=loop_warn_threshold,
+        hard_limit=loop_hard_limit,
+        # 阶段 7：可选存储根；没有配置时保持早期课程行为。
+        workspace_root=workspace_root,
     )
 
 
+def make_lead_agent(
+    model: BaseChatModel,
+    tools: Sequence[BaseTool],
+    checkpointer: BaseCheckpointSaver | None = None,
+    *,
+    config=None,
+    loop_warn_threshold: int | None = None,
+    loop_hard_limit: int | None = None,
+    summary_trigger_tokens: int | None = None,
+    workspace_root=None,
+):
+    """正式 Agent 唯一工厂，与作业统一在 agent.py。
+
+    模型、工具和 checkpointer 由调用者创建；本函数只负责组装。
+    workspace_root 交给 ThreadDataMiddleware，文件目录初始化发生在
+    before_agent，而不是导入模块或创建 Agent 时。
+    """
+    config = config if config is not None else load_config()
+    return create_agent(
+        model=model,
+        tools=list(tools),
+        system_prompt="你是一个人工智能助手，帮助用户准确地完成任务。",
+        state_schema=ThreadState,
+        context_schema=RequestContext,
+        checkpointer=checkpointer,
+        middleware=_build_middleware(
+            model,
+            config=config,
+            workspace_root=workspace_root,
+            summary_trigger_tokens=summary_trigger_tokens,
+            loop_warn_threshold=loop_warn_threshold,
+            loop_hard_limit=loop_hard_limit,
+        ),
+    )

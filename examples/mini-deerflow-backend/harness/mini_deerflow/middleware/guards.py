@@ -1,30 +1,54 @@
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolRetryMiddleware
+from mini_deerflow.config import load_config
 
 from mini_deerflow.middleware.llm_error_handling import LLMErrorHandlingMiddleware
 from mini_deerflow.middleware.loop_detection import LoopDetectionMiddleware
+from mini_deerflow.middleware.sandbox_audit import SandboxAuditMiddleware
 from mini_deerflow.middleware.summarization import SummarizationMiddleware
 from mini_deerflow.middleware.token_budget import TokenBudgetMiddleware
 from mini_deerflow.middleware.tool_error_handling import ToolErrorHandlingMiddleware
+from mini_deerflow.sandbox.workspace import ThreadDataMiddleware
+from mini_deerflow.sandbox.middleware import SandboxMiddleware
 
 
-def create_guard_middlewares(*,
-                             warn_threshold=3,
-                             hard_limit=5,
-                             window_size=20,
-                             summary_model=None,
-                             summary_trigger_tokens=1200):
+def create_guard_middlewares(
+    *,
+    config=None,
+    warn_threshold=None,
+    hard_limit=None,
+    window_size=None,
+    summary_model=None,
+    summary_trigger_tokens=None,
+    workspace_root=None,
+):
     """先处理工具异常，再检测重复调用；每个 Agent 独立创建实例。"""
 
+    # Gateway 传入启动时已校验的同一份配置；独立脚本才在这里读取。
+    # 保留显式 Python 参数用于测试/嵌入调用，不再使用环境变量作为配置源。
+    config = config if config is not None else load_config()
+    loop = config.loop_detection.model_dump()
+    for key, value in (
+        ("warn_threshold", warn_threshold),
+        ("hard_limit", hard_limit),
+        ("window_size", window_size),
+    ):
+        if value is not None:
+            loop[key] = value
+    summary = config.summarization.model_dump()
+    if summary_trigger_tokens is not None:
+        summary["trigger_tokens"] = summary_trigger_tokens
     middlewares = [
-        LLMErrorHandlingMiddleware(),
+        LLMErrorHandlingMiddleware(**config.llm_error_handling.model_dump()),
+        # 审计在异常转换外侧：先拦高风险；中风险执行后仍能给错误结果加警告。
+        SandboxAuditMiddleware(),
         ToolErrorHandlingMiddleware(),
-        TokenBudgetMiddleware(),
-        LoopDetectionMiddleware(
-            warn_threshold=warn_threshold,
-            hard_limit=hard_limit,
-            window_size=window_size,
-        ),
+        TokenBudgetMiddleware(**config.token_budget.model_dump()),
+        LoopDetectionMiddleware(**loop),
     ]
+    # 阶段 7 增量，根目录由 Gateway 注入，不配置时沿用阶段 6 行为。
+    if workspace_root is not None:
+        middlewares.insert(0, ThreadDataMiddleware(workspace_root))
+        # 先准备 thread_data，再获取执行环境；实例对象不进入 checkpoint。
+        middlewares.insert(1, SandboxMiddleware())
     if summary_model is not None:
-        middlewares.append(SummarizationMiddleware(summary_model, trigger_tokens=summary_trigger_tokens))
+        middlewares.append(SummarizationMiddleware(summary_model, **summary))
     return middlewares

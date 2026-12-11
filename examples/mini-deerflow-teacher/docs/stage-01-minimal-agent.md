@@ -189,3 +189,8 @@ backend\.venv\Scripts\python.exe -m pytest examples\mini-deerflow-teacher\tests 
 7. 第一步执行工具后循环没有第二次模型调用机会，循环结束并触发上限错误。
 
 实操题没有直接给出代码答案；请用现有 `add` 工具和对应测试作为参照独立完成。
+# 历史课程说明
+
+本文保留第一阶段手写循环的原理讲解。当前实现已统一到
+`agents/lead_agent/agent.py` 的 `make_lead_agent()` 和 LangChain create_agent；
+旧 run_agent、AgentResult 与配套异常类型已移除，本文旧接口不再是可运行 API。

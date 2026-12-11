@@ -1,17 +1,23 @@
 """Mini DeerFlow Gateway 的启动、生命周期与路由组装。"""
 
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from app.routers import runs
+from app.gateway.agent_runtime import ReloadingAgentRuntime
 from mini_deerflow.agents import make_lead_agent
 from mini_deerflow.checkpoints import create_memory_checkpointer
 from mini_deerflow.models import create_chat_model
 from mini_deerflow.runtime import RunManager
 from mini_deerflow.streaming import MemoryStreamBridge
 from mini_deerflow.tools import add
+from mini_deerflow.tools.filesystem import create_filesystem_tools
+from mini_deerflow.config import load_config
+from mini_deerflow.sandbox.sandbox_provider import (
+    get_sandbox_provider,
+    shutdown_sandbox_provider,
+)
 
 
 @asynccontextmanager
@@ -25,34 +31,51 @@ async def lifespan(app: FastAPI):
     # 1. checkpoint 在整个 Gateway 生命周期内共享，保证同一 thread 的
     # 多次 Run 能恢复之前的消息状态。
     app.state.checkpointer = create_memory_checkpointer()
+    # 策略只在服务启动时读取；模型参数和 HTTP 请求无权更换 Provider。
+    # 未实现的 remote 会在这里明确失败，不会自动改为宿主机执行。
+    # 统一在启动边界读 YAML、校验，再把同一个快照注入各服务。
+    # 中间件在下一次 Run 开始时选取新快照；基础设施保持启动配置。
+    app.state.config = load_config()
+    sandbox_config = app.state.config.sandbox_config()
+    app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
 
-    # 2. 模型配置只在应用启动时解析。导入路由或创建 FastAPI 对象不会立刻
-    # 读取 API Key，也不会连接外部模型服务。
-    app.state.model = create_chat_model(
-        provider=os.getenv("MINI_DEERFLOW_MODEL_PROVIDER", "openai"),
-        model=os.getenv("MINI_DEERFLOW_MODEL_NAME", "gpt-4.1-mini"),
-    )
-
-    # 3. 沿用前面阶段的 lead agent，通过 LangChain create_agent() 创建，
-    # 不在 Gateway 中重新实现 Agent 循环。
-    app.state.agent = make_lead_agent(
-        model=app.state.model,
-        tools=[add],
-        checkpointer=app.state.checkpointer,
-    )
-
-    # 4. RunManager 持有同一个 lead agent，负责所有 HTTP Run 的异步执行。
-    # StreamBridge 与 RunManager 同属 Gateway 生命周期，所有请求共享同一实例。
-    app.state.stream_bridge = MemoryStreamBridge()
-    app.state.run_manager = RunManager(app.state.agent, app.state.stream_bridge)
-
+    # Provider 已初始化，随后任何启动错误也必须清理，不能只包住 yield。
+    app.state.run_manager = None
+    app.state.stream_bridge = None
     try:
-        # yield 之后 FastAPI 开始接受请求，路由此时可以访问 app.state。
+        # 模型、checkpointer、Provider 只在应用生命周期内构建并共享。
+        app.state.model = create_chat_model(
+            **app.state.config.model.model_dump(),
+        )
+        tools = [add, *create_filesystem_tools()]
+        agent = make_lead_agent(
+            model=app.state.model,
+            tools=tools,
+            checkpointer=app.state.checkpointer,
+            config=app.state.config,
+            workspace_root=sandbox_config.base_dir,
+        )
+        app.state.agent = ReloadingAgentRuntime(
+            config=app.state.config,
+            model=app.state.model,
+            tools=tools,
+            checkpointer=app.state.checkpointer,
+            agent=agent,
+        )
+        app.state.stream_bridge = MemoryStreamBridge()
+        app.state.run_manager = RunManager(app.state.agent, app.state.stream_bridge)
         yield
     finally:
-        # 5. Gateway 关闭时先清理仍在执行的 Run，避免后台任务泄漏。
-        await app.state.run_manager.aclose()
-        await app.state.stream_bridge.close()
+        # 先停止执行，后关 Provider。即使前一步清理失败，也尝试关闭事件桥。
+        try:
+            if app.state.run_manager is not None:
+                await app.state.run_manager.aclose()
+        finally:
+            try:
+                shutdown_sandbox_provider()
+            finally:
+                if app.state.stream_bridge is not None:
+                    await app.state.stream_bridge.close()
 
 
 def create_app() -> FastAPI:

@@ -1,13 +1,45 @@
 # Teacher 教学实现
 
+运行策略统一由 Teacher 根目录 config.yaml 提供；config.example.yaml 是可提交
+模板。harness/mini_deerflow/config.py 按路径及 mtime_ns/size/inode 缓存校验结果。
+Gateway lifespan 保存启动快照；app/gateway/agent_runtime.py 每 Run 重新取配置，
+中间件变化时重新构造 create_agent 图，旧 Run 保留原图和配置快照。
+不得再用 MINI_DEERFLOW_* 环境变量读取中间件、
+Provider 或模型名称策略。SDK 密钥和操作系统 PATH 不属于策略参数。
+model/sandbox 属于启动配置，变化后记录重启提示并继续使用启动快照；
+不得在线切换现有 Provider。新增可调参数同步补配置模型、模板和 configuration.md。
+LocalSandbox 默认禁止 host bash，开关在实际执行边界检查；命令先静态审计，
+再校验原始路径、映射虚拟路径后执行。不得将这些检查当成 OS 隔离。
+审计规则参照生产 sandbox_audit_middleware.py；同步/异步行为须一致。
+
+asyncio 教学注释需逐处解释为什么 await、阻塞操作为何 to_thread、Task 的
+创建与等待、shield 的取消边界和清理后的异常传播；不能只写“异步执行”。
+关键取消流程应配具体执行顺序，避免把取消线程等待解释成强杀线程或回滚。
+
+阶段 7 第二课：工具层只依赖 Sandbox 接口，读 hash 和写前版本在
+tools/filesystem.py；LocalSandbox 使用 sandbox/files.py 和 commands.py 执行。
+SandboxProvider 按配置选择且按用户/thread 校验归属，实例对象不进入 State。
+SandboxMiddleware 立即获取，after_agent 与 RunManager.finally 幂等释放；
+Gateway 排空后关闭 Provider。远程、惰性预热和完整租约留待后续，不能假实现。
+Gateway 显式注册工具；不得把 cwd 或路径校验宣称为宿主机命令的安全沙箱。
+限制、取消语义及生产差异见 docs/stage-07-file-tools.md，新增工具需保留
+ToolRuntime 的隐藏注入契约及同步/异步对应实现。
+
+agent.py 只保留 RequestContext、_build_middleware 和 make_lead_agent。
+历史手写循环及 build_agent_graph 别名已移除，调用方统一使用 make_lead_agent。
+
 后续教学以 mini-deerflow-backend 当前阶段接口为基线：模型工厂 model=，
 SSE POST 路由、RunManager messages+values 流、streaming/memory.py 与
 middleware/llm_error_handling.py。旧图工厂和流模块名仅用于兼容导入，不新增分叉实现。
 同步代码不得复制 .env、虚拟环境、缓存或硬编码服务商密钥。
 
+阶段 7 第一课：sandbox/workspace.py 管理用户/thread 三类目录，由 Gateway
+配置根目录后注入 agent.py → guards；thread_data 每次 before_agent 重算。
+目录生命周期和模型文件工具分课教学，第一课未提供文件执行隔离能力。
+
 遵循根目录 Mini DeerFlow 教学原则，参考代码与讲义必须有详细中文说明。
 
-阶段 6 摘要入口为 `middleware/summarization.py`，由 lead_agent/graph.py 注入
+阶段 6 摘要入口为 `middleware/summarization.py`，由 lead_agent/agent.py 注入
 摘要模型后经 guards.py 接入 create_agent。summary_text 是 ThreadState 的
 覆盖字段；before_model 成功生成摘要后才返回消息删除与摘要更新。
 wrap_model_call 请求级注入已有摘要，禁止重复写入消息历史或提升为系统指令。

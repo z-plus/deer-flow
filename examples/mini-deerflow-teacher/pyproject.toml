@@ -9,6 +9,8 @@ description = "A guided, from-scratch DeerFlow backend learning project"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
     "fastapi>=0.115",
     "langchain>=1.3",
     "langchain-core",

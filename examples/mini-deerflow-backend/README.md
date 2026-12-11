@@ -4,6 +4,14 @@
 
 ## 当前状态
 
+本阶段复习与面试：[工作目录、Sandbox、工具与动态配置](docs/stage-07-review-interview.md)。
+
+已同步 [统一配置、缓存与按 Run 动态加载](docs/configuration.md)：
+`config.yaml` 集中配置中间件与模型名称，配置未变时复用解析缓存，
+中间件变更在下一次 Run 生效。model/sandbox 变更需重启。
+自定义模型与 API_KEY/BASE_URL 凭据接入、原有工具列表保持原有方式。
+模板见 [config.example.yaml](config.example.yaml)，本地 config.yaml 不提交。
+
 启动 Web 服务（在本项目目录执行，模型凭据通过环境变量配置）：
 
 ```bash
@@ -14,14 +22,15 @@ uv run mini-deerflow --reload
 默认监听 `127.0.0.1:8001`，接口文档位于 `/docs`。
 可通过 `--host` 和 `--port` 修改监听地址和端口。
 
-当前只完成了项目骨架（阶段 0）：
+项目包含以下基础能力：
 
 - 独立 Python 3.12 包
 - `harness` 与 `app` 的单向依赖边界
 - 不需要 API Key 的确定性假模型 fixture
 - 示例配置和离线测试入口
 
-Agent、HTTP API、数据库、沙箱等功能尚未实现。后续阶段会按测试驱动逐步加入。
+目前已接入 Agent、中间件、HTTP/SSE、内存 checkpoint 与本地 Sandbox；
+远程隔离环境及完整生产能力仍属于后续范围。
 
 ## 范围
 

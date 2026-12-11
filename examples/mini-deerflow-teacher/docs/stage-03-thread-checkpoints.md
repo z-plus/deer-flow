@@ -36,14 +36,14 @@ Thread 是一组 checkpoint 的命名空间。调用图时通过配置传入：
 
 ```python
 checkpointer = create_memory_checkpointer()
-graph = build_agent_graph(
+graph = make_lead_agent(
     model=model,
     tools=[add],
     checkpointer=checkpointer,
 )
 ```
 
-`build_agent_graph()` 内部继续使用 `create_agent()`，自身不负责决定存储类型，只把 checkpointer 交给 LangChain。这让 Agent 与存储实现保持分离。
+`make_lead_agent()` 内部继续使用 `create_agent()`，自身不负责决定存储类型，只把 checkpointer 交给 LangChain。这让 Agent 与存储实现保持分离。
 
 ## 4. 延续同一个 thread
 

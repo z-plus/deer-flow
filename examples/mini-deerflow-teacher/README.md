@@ -4,10 +4,11 @@
 
 阶段 1～6 的中间件、模型工厂、工具、RunManager、SSE 路由与内存流桥接已按
 mini-deerflow-backend 对齐。使用 `python -m app.cli --reload` 启动，模型工厂
-参数使用 `model=`，模型配置继续由环境提供。`agent.py` 支持作业工厂入口；
-早期 `graph.py`、`bridge.py` 导入保留兼容，不维护
+参数使用 `model=`，模型与中间件配置统一读取 `config.yaml`（密钥由 SDK 管理）。`agent.py` 支持作业工厂入口；
+Agent 工厂统一放在 `agents/lead_agent/agent.py`，已删除旧 `graph.py`。
+早期 `bridge.py` 导入保留兼容，不维护
 独立运行逻辑。正式流实现为 `streaming/memory.py`，错误实现文件名沿用作业的
-`llm_error_handling.py`。
+`llm_error_handling.py`。阶段 7 的 workspace_root 是独立教学增量。
 
 前端调试台仍在 backend/frontend，本次没有复制浏览器依赖和本地配置。
 
@@ -18,7 +19,29 @@ mini-deerflow-backend 对齐。使用 `python -m app.cli --reload` 启动，模�
 `examples/mini-deerflow-backend` 为参照。发行包名为 `mini-deerflow-teacher`，
 Python 导入包与目标项目一致，使用 `mini_deerflow`。
 
-## 当前进度：阶段 6 第四课（上下文摘要）
+## 当前进度：阶段 7 第二课（文件与命令工具）
+
+已补齐 [Sandbox 接口与 Provider 策略](docs/stage-07-sandbox-provider.md)：
+工具 → 按身份获取 Sandbox → LocalSandbox 执行；`config.yaml` 的 `sandbox.use`
+默认 local，可配置可信 `module:Class` Provider。remote 尚未实现，配置会明确
+报错，不会回退本机。实例按用户/thread 复用，Run 释放引用，Gateway 关闭服务。
+
+见 [文件与命令工具](docs/stage-07-file-tools.md)。Gateway 已注册 write_file、
+read_file、str_replace、glob、ls、bash。文件操作映射到当前 thread 目录；
+已有文件修改前先读取。host bash 默认关闭，需操作员显式设置
+`sandbox.allow_host_bash: true` 后重启；已补路径检查和命令审计。
+bash 是宿主机命令，不提供容器隔离，Windows 使用
+PowerShell，详见讲义中的命令语义和资源限制。
+
+新课见 [Thread 工作目录生命周期](docs/stage-07-thread-workspace.md)。Gateway
+默认在用户主目录的 .mini-deerflow 下创建用户/thread 隔离目录，可通过
+`config.yaml` 的 `sandbox.base_dir` 指定存储根。第二课在此基础上接入文件与命令工具。
+
+配置入口与所有参数见 [统一配置讲义](docs/configuration.md) 和
+[配置示例](config.example.yaml)。首次在 Teacher 目录复制示例为 config.yaml，
+中间件修改在下一次 Run 生效；model/sandbox 修改后重启。
+配置按文件 mtime_ns 等元数据缓存，未变化时不重复读取 YAML。
+旧 MINI_DEERFLOW_* 策略/模型名环境变量不再读取。
 
 本课见 [上下文摘要](docs/stage-06-summarization.md)。参考实现已接入 Agent：
 模型请求前压缩旧历史，摘要成功后保存 summary_text 和近期消息，后续请求
@@ -76,7 +99,6 @@ backend\.venv\Scripts\python.exe -m compileall -q `
 `mini_deerflow`。调用方可以直接使用：
 
 ```python
-from mini_deerflow.agents import run_agent
 from mini_deerflow.agents import make_lead_agent  # 内部使用 create_agent()
 from mini_deerflow.checkpoints import create_memory_checkpointer, thread_config
 from mini_deerflow.models import create_chat_model
@@ -92,8 +114,8 @@ lead agent、checkpointer 和 RunManager，并将它们放入 `app.state`：
 
 ```powershell
 $env:OPENAI_API_KEY="你的 API Key"
-$env:MINI_DEERFLOW_MODEL_PROVIDER="openai"
-$env:MINI_DEERFLOW_MODEL_NAME="gpt-4.1-mini"
+# 首次在 Teacher 根目录复制 config.example.yaml 为 config.yaml；
+# 模型 provider/model 名称与中间件参数都在该 YAML 中设置。
 
 backend\.venv\Scripts\uvicorn.exe app.gateway.app:app `
   --app-dir examples\mini-deerflow-teacher

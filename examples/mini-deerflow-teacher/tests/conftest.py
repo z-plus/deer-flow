@@ -3,8 +3,21 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
+from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def example_config(monkeypatch):
+    """测试使用可提交模板，不能依赖开发者被 Git 忽略的本地 config.yaml。"""
+    import mini_deerflow.config as config
+
+    monkeypatch.setattr(
+        config,
+        "DEFAULT_CONFIG_PATH",
+        Path(__file__).resolve().parents[1] / "config.example.yaml",
+    )
 
 
 @dataclass

@@ -1,10 +1,24 @@
-# Stage 1 will read model configuration. Keeping this file inert in the
-# foundation stage makes installation and tests credential-free.
+# Mini DeerFlow 统一配置；中间件下次 Run 生效，model/sandbox 修改需重启。
+# 不要在此提交 API 密钥。
 model:
-  provider: fake
-  name: deterministic-test-model
-
-runtime:
-  data_dir: .mini-deerflow
-  max_turns: 20
-
+  provider: custom
+  model: deepseek-v4.1-flash
+sandbox:
+  use: local # remote 尚未实现；也支持可信 Provider 的 module:Class
+  base_dir: ~/.mini-deerflow # Windows 通常为 C:/Users/Lenovo/.mini-deerflow
+  max_cached_threads: 256 # 仅淘汰空闲实例，不删除工作文件
+  allow_host_bash: false # 默认禁止宿主机命令；仅可信任务显式开启，修改后重启
+llm_error_handling:
+  max_attempts: 3 # 包含首次调用
+  base_delay_seconds: 0.25 # 可重试错误的退避基础秒数
+loop_detection:
+  warn_threshold: 3 # 重复工具调用警告线
+  hard_limit: 5 # 重复调用停止线
+  window_size: 20 # 统计最近多少次调用
+token_budget:
+  max_tokens: 100000 # 每次 Run 的累计输入与输出用量预算
+  warn_threshold: 0.8
+  hard_stop_threshold: 1.0
+summarization:
+  trigger_tokens: 12000 # 上下文估算大小，区别于累计消费预算
+  keep_messages: 8 # 保留末尾窗口；保护工具配对时可保留更多

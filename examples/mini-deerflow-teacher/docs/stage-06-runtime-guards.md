@@ -15,7 +15,7 @@ Teacher 使用独立实现，不导入生产 deerflow 包，仍由 create_agent(
 1. `middleware/tool_error_handling.py`：同步与异步工具调用包装。
 2. `middleware/loop_detection.py`：after_model 检测、wrap_model_call 延迟注入。
 3. `middleware/guards.py`：创建中间件链。
-4. `agents/lead_agent/graph.py`：向 create_agent 注入。
+4. `agents/lead_agent/agent.py`：向 create_agent 注入。
 
 ## 工具异常边界
 

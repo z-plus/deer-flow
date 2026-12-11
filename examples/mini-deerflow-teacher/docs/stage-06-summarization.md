@@ -16,7 +16,7 @@
 
 1. `agents/thread_state.py`：summary_text 是覆盖型 State 字段。
 2. `middleware/summarization.py`：准备、生成、提交、请求注入。
-3. `middleware/guards.py` 与 `agents/lead_agent/graph.py`：模型依赖注入。
+3. `middleware/guards.py` 与 `agents/lead_agent/agent.py`：模型依赖注入。
 
 ## 执行流程
 
