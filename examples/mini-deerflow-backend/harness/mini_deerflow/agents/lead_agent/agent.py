@@ -15,11 +15,12 @@ class RequestContext(TypedDict):
     user_id: str
 
 
-def _build_middleware() -> Sequence[AgentMiddleware[StateT_co, ContextT]]:
-    guard_middlewares = create_guard_middlewares()
+def _build_middleware(model=None) -> Sequence[AgentMiddleware[StateT_co, ContextT]]:
+    guard_middlewares = create_guard_middlewares(summary_model=model)
     return guard_middlewares
 
-def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer):
+def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer,
+                    ):
     """使用外部注入的模型、工具和检查点创建主 Agent。"""
 
     # 模型由 Gateway lifespan 创建并传入，这里不能再次创建或覆盖。
@@ -30,7 +31,7 @@ def make_lead_agent(model, tools: Sequence[BaseTool], checkpointer):
         context_schema=RequestContext,
         checkpointer=checkpointer,
         state_schema=ThreadState,
-        middleware=_build_middleware()
+        middleware=_build_middleware(model=model)
     )
 
 

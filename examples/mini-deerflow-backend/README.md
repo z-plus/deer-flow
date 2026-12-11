@@ -133,3 +133,6 @@ uv run pytest ../examples/mini-deerflow-backend/tests -q
 3. 为什么这里维护一份逐步演进的代码，而不是复制十二套阶段目录？
 
 答案应分别涉及可复用运行层、测试确定性，以及避免多份实现漂移。
+# 复习笔记
+
+- [DeerFlow 上下文摘要与面试复习](docs/context-summarization-interview.md)

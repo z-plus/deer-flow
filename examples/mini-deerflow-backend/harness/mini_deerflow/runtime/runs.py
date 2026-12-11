@@ -35,7 +35,7 @@ class AgentRuntime(Protocol):
             *,
             config: dict[str, Any],
             context: dict[str, str],
-            stream_mode: str,
+            stream_mode: str | list[str],
     ) -> AsyncIterator[Any]: ...
 
 
@@ -193,10 +193,17 @@ class RunManager:
                 input={"messages": [HumanMessage(content=message)]},
                 config=thread_config,
                 context=context,
-                stream_mode="messages"
+                stream_mode=["messages", "values"]
             )
             # messages 模式返回 (消息块, 元数据)。
-            async for message_chunk, _metadata in stream:
+            final_message = None
+            async for mode, chunk in stream:
+                if mode == "values":
+                    # 最终 State 包含中间件生成的降级消息和清理后的工具调用。
+                    messages = chunk.get("messages", [])
+                    final_message = messages[-1] if messages and isinstance(messages[-1], AIMessage) else None
+                    continue
+                message_chunk, _metadata = chunk
                 if isinstance(message_chunk, (AIMessage, AIMessageChunk)):
                     # AI 事件包含正文、推理字段，以及模型发起的工具调用参数。
                     payload = message_chunk_to_stream_payload(message_chunk)
@@ -216,6 +223,12 @@ class RunManager:
                 {
                     "status": "completed",
                     "stop_reason": context.get("stop_reason"),
+                    "token_usage": context.get("token_usage"),
+                    "model_error": {
+                        "reason": final_message.additional_kwargs.get("error_reason"),
+                        "type": final_message.additional_kwargs.get("error_type"),
+                    } if final_message is not None and final_message.additional_kwargs.get("deerflow_error_fallback") else None,
+                    "final_content": final_message.content if final_message is not None else None,
                 }
             )
 

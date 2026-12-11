@@ -278,6 +278,7 @@ class RunManager:
                     "status": "completed",
                     "output": output,
                     "stop_reason": context.get("stop_reason"),
+                    "token_usage": context.get("token_usage"),
                 },
             )
         except asyncio.CancelledError:

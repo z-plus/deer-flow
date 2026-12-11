@@ -26,6 +26,7 @@ def make_lead_agent(
     checkpointer: BaseCheckpointSaver | None = None,
     loop_warn_threshold: int = 3,
     loop_hard_limit: int = 5,
+    summary_trigger_tokens: int = 12000,
 ):
     """使用 LangChain ``create_agent`` 创建主 Agent。"""
 
@@ -40,6 +41,9 @@ def make_lead_agent(
         middleware=create_guard_middlewares(
             warn_threshold=loop_warn_threshold,
             hard_limit=loop_hard_limit,
+            # 复用已注入模型生成摘要，内部绑定 nostream 副本隔离摘要输出。
+            summary_model=model,
+            summary_trigger_tokens=summary_trigger_tokens,
         ),
     )
 

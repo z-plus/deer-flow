@@ -228,6 +228,7 @@ cd frontend && pnpm rstest run <pattern>     # e.g. pnpm rstest run my-component
 - 本教学项目按用户要求以代码正确性和真实调用行为验收，不强制单元测试或
   test 类。验证结果必须区分代码检查、构建检查与真实运行，不能将前者描述
   为后者。该例外不改变生产 `backend/` 的测试要求。
+- 在 teacher的代码中必须加上详细代码注释
 
 ## Cross-Cutting Conventions
 

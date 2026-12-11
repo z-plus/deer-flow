@@ -1,12 +1,22 @@
 # Mini DeerFlow Teacher
 
+复习与面试：[上下文摘要完整笔记](../mini-deerflow-backend/docs/context-summarization-interview.md)，
+覆盖基础压缩、生产分块摘要、模型回退和记忆钩子，并区分已实现范围。
+
 这是一个从零学习 DeerFlow 后端核心思想的教学项目，以
 `examples/mini-deerflow-backend` 为参照。发行包名为 `mini-deerflow-teacher`，
 Python 导入包与目标项目一致，使用 `mini_deerflow`。
 
-## 当前进度：阶段 6 第一课（重复工具调用检测与工具异常处理）
+## 当前进度：阶段 6 第四课（上下文摘要）
 
-本课讲义见 [运行保护中间件](docs/stage-06-runtime-guards.md)。参照 DeerFlow 自定义中间件接入重复调用检测与工具异常处理，后续再学习 Token 和摘要。
+本课见 [上下文摘要](docs/stage-06-summarization.md)。参考实现已接入 Agent：
+模型请求前压缩旧历史，摘要成功后保存 summary_text 和近期消息，后续请求
+重新注入摘要。配置默认 12000 估算 Token 触发、保留末尾至少 8 条消息；
+完整工具配对、系统消息和当前请求可能扩大保留窗口。
+
+第三课讲义见 [Token 预算](docs/stage-06-token-budget.md)。参考实现按 Run 累计模型报告用量，接近预算时延迟警告，超限时安全终止，并在最终 SSE 发布用量。第二课讲义保留如下。
+
+本课讲义见 [模型错误处理](docs/stage-06-llm-errors.md)。在第一课的工具错误和循环保护之上，加入短暂性模型错误的有界重试、不可重试错误分类、空响应检测和用户可见降级消息。Token 预算和摘要属于阶段 6 后续课次。
 
 - Python 3.12 `harness/mini_deerflow` 布局
 - `harness` 与 `app` 的单向依赖边界
@@ -34,6 +44,8 @@ Python 导入包与目标项目一致，使用 `mini_deerflow`。
 - [`docs/stage-03-thread-checkpoints.md`](docs/stage-03-thread-checkpoints.md)
 - [`docs/stage-04-fastapi-async-runs.md`](docs/stage-04-fastapi-async-runs.md)
 - [`docs/stage-05-sse-cancellation.md`](docs/stage-05-sse-cancellation.md)
+- [`docs/stage-06-runtime-guards.md`](docs/stage-06-runtime-guards.md)
+- [`docs/stage-06-llm-errors.md`](docs/stage-06-llm-errors.md)
 
 ## 检查阶段 5 代码
 

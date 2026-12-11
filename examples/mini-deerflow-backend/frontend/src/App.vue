@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { conversationTokenUsage } from './token-usage'
 
 const KEY = 'mini-deerflow-conversations-v1'
 const conversations = ref([])
@@ -12,6 +13,7 @@ const notice = ref('')
 const panel = ref(false)
 const scrollArea = ref(null)
 const current = computed(() => conversations.value.find(c => c.id === selected.value))
+const conversationUsage = computed(() => conversationTokenUsage(current.value?.messages))
 const active = computed(() => current.value?.messages.findLast(m => m.role === 'assistant'))
 const pending = computed(() => active.value && !['completed', 'failed', 'cancelled'].includes(active.value.status))
 let controller, retryTimer, generation = 0
@@ -114,7 +116,6 @@ async function checked(response) {
 }
 // 消息内容和游标一起保存。刷新时只消费游标之后的事件，避免重复拼接文本。
 function consume(frame, reply) {
-  if (frame.startsWith(':')) return false
   let id = '', event = 'message'
   const lines = []
   for (const line of frame.split('\n')) {
@@ -125,15 +126,16 @@ function consume(frame, reply) {
     if (key === 'event') event = value
     if (key === 'data') lines.push(value)
   }
-  if (!lines.length) return false
-  if (id && reply.cursor) {
-    const seq = value => Number(value.split('-').at(-1))
-    if (seq(id) <= seq(reply.cursor)) return false
-  }
   let data
   try { data = JSON.parse(lines.join('\n')) } catch { data = lines.join('\n') }
-  reply.events.unshift({ id, event, data })
-  reply.events = reply.events.slice(0, 100)
+  // 原始帧先记录，再做业务去重；心跳、未知事件和重放帧也保留供排查。
+  reply.events ||= []
+  reply.events.unshift({ id, event: !lines.length && frame.startsWith(':') ? 'heartbeat' : event, data, raw: frame })
+  if (!lines.length) { save(); return false }
+  if (id && reply.cursor) {
+    const seq = value => Number(value.split('-').at(-1))
+    if (seq(id) <= seq(reply.cursor)) { save(); return false }
+  }
   if (event === 'message') {
     reply.content += text(data.content)
     reply.reasoning += text(data.reasoning_content)
@@ -144,7 +146,20 @@ function consume(frame, reply) {
     rememberToolCalls(reply, data.tool_calls)
   }
   if (event === 'tool') rememberToolResult(reply, data)
-  if (event === 'status') { reply.status = data.status; reply.error = data.error || '' }
+  if (event === 'status') {
+    reply.status = data.status
+    reply.error = data.error || ''
+    if ('token_usage' in data) reply.tokenUsage = data.token_usage
+    if ('stop_reason' in data) reply.stopReason = data.stop_reason
+    if ('model_error' in data) reply.modelError = data.model_error
+    if (data.status === 'completed' && data.final_content != null) {
+      // messages 流可能早于保护器修改 State；单独展示最终回答，保留过程块供调试。
+      reply.finalContent = text(data.final_content)
+      for (const block of toolBlocks(reply)) {
+        if (block.tool.status === 'calling') block.tool.status = reply.stopReason ? 'blocked' : 'not_executed'
+      }
+    }
+  }
   if (event === 'gap') {
     reply.gap = true
     reply.error = '部分历史事件已被服务端裁剪，回答可能不完整。'
@@ -178,7 +193,11 @@ async function subscribe(reply) {
         buffer = buffer.slice(match.index + match[0].length)
         if (finished) break
       }
-      if (done) break
+      if (done) {
+        // 连接关闭时仍保存没有以空行结尾的残余帧，便于定位异常断流。
+        if (!finished && buffer.trim()) consume(buffer.replace(/\r\n/g, '\n'), reply)
+        break
+      }
     }
   } catch (exc) {
     if (exc.name !== 'AbortError' && token === generation) {
@@ -283,11 +302,22 @@ onBeforeUnmount(stop)
     <aside class="sidebar">
       <div class="brand">◈ Mini DeerFlow</div>
       <button class="primary" @click="newChat" :disabled="sending">＋ 新对话</button>
-      <div class="conversation-list"><button v-for="chat in conversations" :key="chat.id" :class="{ selected: selected === chat.id }" @click="selectChat(chat.id)" :disabled="sending">{{ chat.title }}</button></div>
+      <div class="conversation-heading">对话记录 <span>{{ conversations.length }}</span></div>
+      <nav class="conversation-list" aria-label="对话记录">
+        <button v-for="chat in conversations" :key="chat.id" class="conversation" :class="{ selected: selected === chat.id }" :aria-current="selected === chat.id ? 'page' : undefined" :title="chat.title" @click="selectChat(chat.id)" :disabled="sending">
+          <svg class="conversation-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-3 2v-10a9 9 0 0 1 18 0Z" /></svg>
+          <span class="conversation-title">{{ chat.title }}</span>
+        </button>
+      </nav>
       <p class="hint">会话保存在当前浏览器<br>刷新页面自动恢复输出</p>
     </aside>
     <main class="chat-main">
       <header><div><strong>{{ current?.title || '新对话' }}</strong><p>Mini DeerFlow · 持续对话</p></div><div class="actions"><span class="badge" :class="{ live: connected }">{{ connected ? '● 正在接收' : pending ? '等待重新连接' : '就绪' }}</span><button @click="panel = !panel">{{ panel ? '收起详情' : '调试详情' }}</button></div></header>
+      <div class="conversation-usage" aria-live="polite">
+        <strong>当前对话累计 {{ conversationUsage.total_tokens.toLocaleString() }} Token</strong>
+        <span>输入 {{ conversationUsage.input_tokens.toLocaleString() }} · 输出 {{ conversationUsage.output_tokens.toLocaleString() }}</span>
+        <small>{{ conversationUsage.missing ? `有 ${conversationUsage.missing} 次回答尚无用量报告，当前为已报告合计` : '按已报告的 Run 用量累计' }}{{ pending ? ' · 本次回答结束后更新' : '' }}</small>
+      </div>
       <div v-if="notice" class="notice" role="alert">{{ notice }}</div>
       <section ref="scrollArea" class="messages" aria-live="polite">
         <div v-if="!current?.messages.length" class="welcome"><span>◈</span><h1>我们从哪里开始？</h1><p>发送一条消息，开始你的 Agent 对话。</p></div>
@@ -311,11 +341,32 @@ onBeforeUnmount(stop)
             <div v-else class="content">{{ item.content }}</div>
             <span v-if="item.role === 'assistant' && !item.blocks?.length && !item.content && ['queued', 'running', 'creating'].includes(item.status)" class="thinking">正在思考…</span>
             <p v-if="item.error" class="error">{{ item.error }}</p>
+            <div v-if="item.modelError" class="run-warning" role="status">模型调用未成功：{{ ({ auth: '认证或权限异常', quota: '额度不足', transient: '暂时不可用，重试未恢复', empty_response: '连续返回空响应', generic: '模型调用异常' })[item.modelError.reason] || item.modelError.reason }}。本次显示的是降级提示。</div>
+            <div v-if="item.stopReason" class="run-warning" role="status">{{ item.stopReason === 'token_capped' ? 'Token 预算达到上限，已停止后续调用。' : item.stopReason === 'loop_capped' ? '重复工具调用达到上限，已停止后续调用。' : item.stopReason }}</div>
+            <details v-if="item.finalContent && (item.stopReason || item.modelError)" class="final-answer" open><summary>最终结果</summary><div class="content">{{ item.finalContent }}</div></details>
+            <div v-if="item.tokenUsage" class="token-usage">本次已报告用量 · 输入 {{ item.tokenUsage.input_tokens.toLocaleString() }} · 输出 {{ item.tokenUsage.output_tokens.toLocaleString() }} · 总计 {{ item.tokenUsage.total_tokens.toLocaleString() }} Token</div>
           </div>
         </article>
       </section>
       <form class="composer" @submit.prevent="send"><textarea v-model="draft" rows="3" placeholder="发送消息… Enter 发送，Shift + Enter 换行" @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"></textarea><div class="composer-footer"><span>{{ pending ? '当前回答尚未结束，可刷新页面继续接收' : '同一会话自动保留上下文' }}</span><button v-if="pending" type="button" @click="cancelRun" :disabled="!active?.runId || !!cancellingRun">{{ cancellingRun === active?.runId ? '正在停止…' : '停止生成 ■' }}</button><button v-else class="primary" :disabled="!draft.trim() || sending">发送 ↑</button></div></form>
     </main>
-    <aside v-if="panel" class="debug-panel"><h2>调试详情</h2><label>Thread ID</label><code>{{ current?.id }}</code><label>Run ID</label><code>{{ active?.runId || '—' }}</code><label>Last-Event-ID</label><code>{{ active?.cursor || '—' }}</code><div class="actions"><button @click="query" :disabled="!active?.runId">查询状态</button><button @click="subscribe(active)" :disabled="!active?.runId || connected">重新连接</button><button @click="stop" :disabled="!connected">断开</button></div><p class="hint">断开只停止接收，后台 Run 仍继续执行。</p><pre v-if="active?.snapshot">{{ JSON.stringify(active.snapshot, null, 2) }}</pre><h3>最近事件</h3><details v-for="(event, index) in active?.events" :key="index"><summary>{{ event.event }} · {{ event.id || '控制帧' }}</summary><pre>{{ JSON.stringify(event.data, null, 2) }}</pre></details></aside>
+    <aside v-if="panel" class="debug-panel"><h2>调试详情</h2><label>Thread ID</label><code>{{ current?.id }}</code><label>Run ID</label><code>{{ active?.runId || '—' }}</code><label>Last-Event-ID</label><code>{{ active?.cursor || '—' }}</code><div class="actions"><button @click="query" :disabled="!active?.runId">查询状态</button><button @click="subscribe(active)" :disabled="!active?.runId || connected">重新连接</button><button @click="stop" :disabled="!connected">断开</button></div><p class="hint">断开只停止接收，后台 Run 仍继续执行。</p><pre v-if="active?.snapshot">{{ JSON.stringify(active.snapshot, null, 2) }}</pre><h3>全部接收帧（{{ active?.events?.length || 0 }}）</h3><p class="hint">最新在前，包含心跳和重放帧。展开可查看全部字段与原始 SSE。</p><details v-for="(event, index) in active?.events" :key="index" :open="event.event === 'status' || event.event === 'end'"><summary>{{ event.event }} · {{ event.id || '控制帧' }}</summary><pre>{{ JSON.stringify(event.data, null, 2) }}</pre><details v-if="event.raw"><summary>原始 SSE 帧</summary><pre>{{ event.raw }}</pre></details></details></aside>
   </div>
 </template>
+
+<style scoped>
+.debug-panel pre { max-height: none; }
+.sidebar { overflow: hidden; }
+.sidebar > .brand, .sidebar > button, .sidebar > .hint { flex-shrink: 0; }
+.sidebar > .hint { margin: 0; padding-top: 12px; border-top: 1px solid #dce4d8; }
+.conversation-heading { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 0 10px; color: #758372; font-size: 11px; }
+.conversation-heading span { font-variant-numeric: tabular-nums; }
+.conversation-list { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px; }
+.conversation { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 42px; flex-shrink: 0; padding: 11px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #53634f; text-align: left; transition: background 120ms, color 120ms; }
+.conversation:hover { background: #e5ecdf; color: #294e37; }
+.conversation.selected { background: #dce7d7; border-color: #cbdcc4; color: #254d35; font-weight: 600; }
+.conversation:focus-visible { outline: 2px solid #397451; outline-offset: -2px; }
+.conversation-icon { width: 16px; height: 16px; flex-shrink: 0; opacity: .7; }
+.conversation-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; }
+@media (prefers-reduced-motion: reduce) { .conversation { transition: none; } }
+</style>

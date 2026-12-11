@@ -14,3 +14,5 @@ class ThreadState(AgentState):
     """
 
     model_calls: Annotated[int, operator.add]
+    # 覆盖型字段：每次新摘要合并旧摘要后整体替换，随消息一起保存到 checkpoint。
+    summary_text: str
