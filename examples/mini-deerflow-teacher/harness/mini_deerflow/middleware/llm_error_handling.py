@@ -18,12 +18,13 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import ModelCallResult, ModelRequest
+from langchain.agents.middleware import AgentMiddleware, ModelResponse, ExtendedModelResponse
+from langchain.agents.middleware.types import ModelCallResult, ModelRequest, ResponseT
 from langchain_core.messages import AIMessage
 from langgraph.errors import GraphBubbleUp
+from langgraph.typing import ContextT
 
-_EMPTY_RETRY_KEY = "_teacher_empty_response_retried"
+_EMPTY_RETRY_KEY = "_empty_response_retried"
 _RETRIABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504, 529}
 _TRANSIENT_TEXT = ("timeout", "connection", "temporarily unavailable", "server busy", "overloaded", "rate limit", "服务繁忙", "稍后重试")
 _AUTH_TEXT = ("unauthorized", "authentication", "invalid api key", "forbidden", "permission denied", "未授权")
@@ -35,6 +36,9 @@ class EmptyModelResponseError(RuntimeError):
 
 
 def _last_ai_message(result: ModelCallResult) -> AIMessage | None:
+    """
+        发挥最后一条大模型的消息
+    """
     if isinstance(result, AIMessage):
         return result
     messages = getattr(result, "result", None)
@@ -42,8 +46,10 @@ def _last_ai_message(result: ModelCallResult) -> AIMessage | None:
         return next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
     return None
 
-
 def _raise_for_empty_response(result: ModelCallResult) -> None:
+    """
+        调用模型如果返回的是空字符串，需要的特别处理
+    """
     message = _last_ai_message(result)
     if message is None:
         raise EmptyModelResponseError("模型没有返回消息")
@@ -52,10 +58,8 @@ def _raise_for_empty_response(result: ModelCallResult) -> None:
     content = message.content
     has_content = bool(content.strip()) if isinstance(content, str) else bool(content)
     finish_reason = message.response_metadata.get("finish_reason")
-    # 正常模型返回的结束reason是top，claude返回的是 end_turn
     if not has_content and finish_reason in (None, "", "stop", "end_turn"):
         raise EmptyModelResponseError("模型返回了空响应")
-
 
 def _status_code(exc: Exception) -> int | None:
     value = getattr(exc, "status_code", None)
@@ -65,10 +69,10 @@ def _status_code(exc: Exception) -> int | None:
     value = getattr(response, "status_code", None)
     return value if isinstance(value, int) else None
 
-
 def _classify(exc: Exception) -> tuple[bool, str]:
     if isinstance(exc, EmptyModelResponseError):
         return True, "empty_response"
+
     detail = str(exc).lower()
     code = str(getattr(exc, "code", "")).lower()
     combined = f"{detail} {code}"
@@ -94,6 +98,7 @@ def _empty_retry_allowed(request: ModelRequest) -> bool:
 
 
 def _fallback(exc: Exception, reason: str) -> AIMessage:
+    """不再进行重试时，返回的信息"""
     messages = {
         "auth": "模型服务认证失败，请检查 API Key 或模型权限。",
         "quota": "模型服务额度不足，请检查账户余额或配额。",
@@ -118,35 +123,47 @@ class LLMErrorHandlingMiddleware(AgentMiddleware):
     def __init__(self, *, max_attempts: int = 3, base_delay_seconds: float = 0.25):
         super().__init__()
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
-            raise ValueError("max_attempts 必须是正整数")
+            raise ValueError("最大尝试次数 max_attempts 必须是正整数")
         if base_delay_seconds < 0:
-            raise ValueError("base_delay_seconds 不能小于 0")
+            raise ValueError("基础延迟秒数 base_delay_seconds 不能小于 0")
         self.max_attempts = max_attempts
         self.base_delay_seconds = base_delay_seconds
+
 
     def _can_retry(self, request: ModelRequest, exc: Exception, attempt: int, retriable: bool, reason: str) -> bool:
         if not retriable or attempt >= self.max_attempts:
             return False
         return reason != "empty_response" or _empty_retry_allowed(request)
 
-    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelCallResult]) -> ModelCallResult:
+
+    def wrap_model_call(self, request: ModelRequest[ContextT],
+                        handler: Callable[[ModelRequest[ContextT]], ModelResponse[ResponseT]]) -> ModelResponse[
+                                                                                                      ResponseT] | AIMessage | \
+                                                                                                  ExtendedModelResponse[
+                                                                                                      ResponseT]:
+        # 尝试次数
         attempt = 1
         while True:
             try:
-                result = handler(request)
-                # 判断模型的返回是否存在异常，如果是空的则直接报错
-                _raise_for_empty_response(result)
-                return result
+                # 模型调用
+                response = handler(request)
+                _raise_for_empty_response(response)
+                return response
             except GraphBubbleUp:
+                # langchain的正常错误退出
                 raise
-            except Exception as exc:
-                retriable, reason = _classify(exc)
-                if not self._can_retry(request, exc, attempt, retriable, reason):
-                    return _fallback(exc, reason)
+            except Exception as e:
+                # 其他我们需要抛出的错误处理逻辑
+                # 1、对错误进行分类
+                retriable, reason = _classify(e)
+                if not self._can_retry(request, e, attempt, retriable, reason):
+                    return _fallback(e, reason)
                 time.sleep(self.base_delay_seconds * 2 ** (attempt - 1))
                 attempt += 1
 
-    async def awrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelCallResult]]) -> ModelCallResult:
+    async def awrap_model_call(self, request: ModelRequest[ContextT],
+                               handler: Callable[[ModelRequest[ContextT]], Awaitable[ModelResponse[ResponseT]]]) -> \
+    ModelResponse[ResponseT] | AIMessage | ExtendedModelResponse[ResponseT]:
         attempt = 1
         while True:
             try:

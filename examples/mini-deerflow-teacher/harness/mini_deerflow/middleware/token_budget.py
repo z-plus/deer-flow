@@ -9,7 +9,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, HumanMessage
 
 # 将内部状态放在独立键中，避免与业务 context 的 thread_id 等字段冲突。
-_KEY = "_teacher_token_budget"
+_KEY = "_token_budget"
 # 不同模型适配器可能把工具调用保存在正文块中；停止时也要清理这些入口。
 _BLOCKS = {"tool_use", "function_call", "custom_tool_call", "tool_call", "tool_call_chunk"}
 
@@ -28,7 +28,7 @@ class TokenBudgetMiddleware(AgentMiddleware):
         if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0:
             raise ValueError("max_tokens 必须是正整数")
         if not 0 < warn_threshold < hard_stop_threshold <= 1:
-            raise ValueError("要求 0 < warn_threshold < hard_stop_threshold <= 1")
+            raise ValueError("要求 0 < warn_threshold  < hard_stop_threshold <= 1")
         self.max_tokens = max_tokens
         self.warn_threshold = warn_threshold
         self.hard_stop_threshold = hard_stop_threshold
@@ -36,11 +36,13 @@ class TokenBudgetMiddleware(AgentMiddleware):
     def _scope(self, runtime):
         """获取本次 Run 的统计状态；共享 Agent 实例不能共享消费计数。"""
         if not isinstance(runtime.context, dict):
-            raise ValueError("Token 预算需要本次 Run 独立的字典 context")
+            # 防止出现类型不匹配导致后续出现报错
+            raise ValueError("Token 预算需要本次Run 独立的字典 context")
         # RunManager 每次执行创建新 context，图内各节点使用同一个字典。
         # seen：消息 ID → 已计入或已排除的 (input, output) 基线。
         # input/output：本次 Run 的累计消费，不是当前上下文的长度。
-        # warned：是否已触发过警告；pending：警告是否尚待注入模型请求。
+        # warned：是否已触发过警告；
+        # pending：警告是否尚待注入模型请求。
         # setdefault 保留已有状态，因此模型进入下一步时不会重置预算。
         return runtime.context.setdefault(_KEY, {"seen": {}, "input": 0, "output": 0, "warned": False, "pending": False})
 

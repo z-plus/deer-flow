@@ -6,6 +6,10 @@ from typing import Any, Protocol, Sequence
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+# 与作业一致提供 agent.py 工厂入口；旧课程的 run_agent 示例继续兼容。
+# 正式运行仍由 graph.py 中唯一的 create_agent 工厂负责，避免复制两套实现。
+from .graph import make_lead_agent
+
 
 class ChatModel(Protocol):
     """第一阶段 Agent 所需的最小模型契约。"""

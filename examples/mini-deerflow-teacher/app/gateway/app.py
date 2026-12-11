@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI):
     # 读取 API Key，也不会连接外部模型服务。
     app.state.model = create_chat_model(
         provider=os.getenv("MINI_DEERFLOW_MODEL_PROVIDER", "openai"),
-        name=os.getenv("MINI_DEERFLOW_MODEL_NAME", "gpt-4.1-mini"),
+        model=os.getenv("MINI_DEERFLOW_MODEL_NAME", "gpt-4.1-mini"),
     )
 
     # 3. 沿用前面阶段的 lead agent，通过 LangChain create_agent() 创建，

@@ -1,47 +1,41 @@
-"""异步 Run 的核心生命周期管理。
-
-这个模块属于 Harness，不依赖 FastAPI。它只关心如何登记一次 Agent 执行、
-如何在后台运行它，以及如何向调用方提供可查询的状态快照。
-"""
-
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from collections.abc import AsyncIterator
 from typing import Any, Protocol
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
-from mini_deerflow.checkpoints import thread_config
-from mini_deerflow.streaming import StreamBridge, StreamGap
+from mini_deerflow.runtime.message_stream import (
+    message_chunk_to_stream_payload,
+    tool_message_to_stream_payload,
+)
+from mini_deerflow.streaming import StreamBridge
+
+from mini_deerflow.streaming.base import StreamGap
 
 
+# 定义运行时类，调用方需要提供异步方法
 class AgentRuntime(Protocol):
-    """RunManager 调用 Agent 所需的最小异步接口。
-
-    Protocol 使用“结构化类型”：真实 Agent 不需要继承这个类，只要提供
-    相同签名的 ``ainvoke`` 方法，就可以交给 RunManager 使用。
-    """
-
-    async def ainvoke(
-        self,
-        input: dict[str, Any],
-        *,
-        config: dict[str, Any],
-        context: dict[str, str],
-    ) -> dict[str, Any]: ...
+    # 运行Agent时需要的最小异步方法
+    async def ainvoke(self,
+                      input: dict[str, Any],
+                      *,
+                      config: dict[str, Any],
+                      context: dict[str, str], ) -> dict[str, Any]: ...
 
     def astream(
-        self,
-        input: dict[str, Any],
-        *,
-        config: dict[str, Any],
-        context: dict[str, str],
-        stream_mode: str,
+            self,
+            input: dict[str, Any],
+            *,
+            config: dict[str, Any],
+            context: dict[str, str],
+            stream_mode: str | list[str],
     ) -> AsyncIterator[Any]: ...
 
 
@@ -55,37 +49,26 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class RunNotFoundError(LookupError):
+class RunNotFoundError(RuntimeError):
     """请求的 Run 不存在时抛出。"""
 
 
 @dataclass
 class RunSnapshot:
-    """可安全返回给调用方的 Run 状态快照。
-
-    output 只在成功时有值，error 只在失败时有值。时间统一使用 UTC，
-    避免服务运行在不同时区时产生歧义。
-    """
-
+    """可安全返回给调用方的快照"""
     run_id: str
     thread_id: str
     user_id: str
     status: RunStatus
     created_at: datetime
     updated_at: datetime
-    output: str | None = None
     error: str | None = None
 
 
 class RunManager:
-    """在单进程内管理异步 Agent Run。
+    """在单进程内管理异步 Agent Run。"""
 
-    ``_runs`` 保存可查询的业务状态，``_tasks`` 保存正在执行的 asyncio
-    任务。两者职责不同：任务结束后可以从 _tasks 移除，但 Run 快照仍需
-    保留，供客户端继续查询结果。
-    """
-
-    def __init__(self, agent: AgentRuntime, bridge: StreamBridge, *, stream_retention_seconds: float = 300):
+    def __init__(self, agent: AgentRuntime, bridge: StreamBridge, stream_retention_seconds: float = 300):
         if stream_retention_seconds < 0:
             raise ValueError("事件保留时间不能小于 0")
         self._stream_retention_seconds = stream_retention_seconds
@@ -93,54 +76,49 @@ class RunManager:
         self._cleanup_tasks: dict[str, asyncio.Task[None]] = {}
         self._expired_streams: set[str] = set()
         self._closing = False
-        # 依赖注入：Manager 只依赖 ainvoke 契约，不负责创建具体模型或 Agent。
+
         self._agent = agent
+        # 运行快照, key 运行时id，每个运行的唯一id， value是快照
+        self._runs: dict[str, RunSnapshot] = {}
+        # 异步任务，key是运行时 run_id, value 是异步运行的任务
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        # 异步任务锁
+        self._lock = asyncio.Lock()
         # StreamBridge 只传递事件，不负责 Run 状态和 Agent 执行。
         self._bridge = bridge
-        # 教学阶段使用内存字典；后续持久化阶段会替换为数据库仓库。
-        self._runs: dict[str, RunSnapshot] = {}
-        # 保留强引用，避免后台任务在完成前丢失，也方便应用关闭时统一取消。
-        self._tasks: dict[str, asyncio.Task[None]] = {}
-        # HTTP 请求和后台任务可能同时读写字典，因此所有共享状态都经过锁。
-        self._lock = asyncio.Lock()
 
-    async def create_run(
-        self,
-        *,
-        thread_id: str,
-        user_id: str,
-        message: str,
-    ) -> RunSnapshot:
-        """创建 Run 并立即返回 queued 快照。"""
+    async def create_run(self,
+                         *,
+                         thread_id: str,
+                         user_id: str,
+                         message: str) -> RunSnapshot:
+        """创建Run 并立刻返回快照"""
 
+        # 用户消息不能为空
         if not message.strip():
             raise ValueError("message 不能为空")
 
-        # run_id 标识“一次执行”；它与表示“对话历史”的 thread_id 不同。
         run_id = uuid4().hex
         now = datetime.now(UTC)
-        snapshot = RunSnapshot(
-            run_id=run_id,
-            thread_id=thread_id,
-            user_id=user_id,
-            status=RunStatus.QUEUED,
-            created_at=now,
-            updated_at=now,
-        )
+        # 快照信息，表示agent正在排队运行中
+        snapshot = RunSnapshot(run_id=run_id, thread_id=thread_id, user_id=user_id, status=RunStatus.QUEUED,
+                               created_at=now,
+                               updated_at=now, )
+
+        # 加锁
         async with self._lock:
             if self._closing:
                 raise ValueError("RunManager 正在关闭，不能创建新 Run")
-            # 必须先登记 queued 快照，再启动后台任务。这样后台任务无论多快
-            # 开始，都能找到对应 Run 并把它更新为 running。
+            # 记录快造信息
             self._runs[run_id] = snapshot
             task = asyncio.create_task(
                 self._execute(run_id=run_id, message=message),
                 name=f"mini-deerflow-run-{run_id}",
             )
             self._tasks[run_id] = task
-            # 任务完成后只清理 asyncio Task；RunSnapshot 继续保留供查询。
+            # 任务完成后清理 asyncio task, runsnapshot 继续保留提供查询
             task.add_done_callback(lambda _: self._tasks.pop(run_id, None))
-        # 返回副本，防止路由或其他调用方直接修改 Manager 内部对象。
+        # 深度拷贝对象，返回副本，防止路由或其他调用方直接修改 Manager 内部对象。
         return replace(snapshot)
 
     async def get_run(self, run_id: str) -> RunSnapshot:
@@ -151,46 +129,6 @@ class RunManager:
             if snapshot is None:
                 raise RunNotFoundError(f"Run 不存在: {run_id}")
             return replace(snapshot)
-
-    async def stream(
-        self,
-        run_id: str,
-        *,
-        last_event_id: str | None = None,
-    ) -> AsyncIterator[Any]:
-        """订阅指定 Run 的事件；不存在的 Run 必须先报错。"""
-
-        await self.get_run(run_id)
-        # 日志已回收时不能重新创建一个空流，否则订阅者会永久等待。
-        if run_id in self._expired_streams:
-            yield StreamGap(last_event_id, None, None)
-            return
-        async for event in self._bridge.subscribe(
-            run_id,
-            last_event_id=last_event_id,
-        ):
-            yield event
-
-    async def cancel_run(self, run_id: str) -> RunSnapshot:
-        """取消仍在执行的 Run，并返回取消后的快照。"""
-
-        await self.get_run(run_id)
-        task = self._tasks.get(run_id)
-        if task is not None and not task.done():
-            # 同时到达的多个取消请求只发送一次取消信号，避免打断清理代码。
-            if not task.cancelling():
-                task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        # 协程开始之前就被取消时，其内部 except/finally 都不会执行。
-        # 此处补齐终态与 END；已完成或失败的 Run 不会被覆盖。
-        snapshot = await self.get_run(run_id)
-        if snapshot.status in (RunStatus.QUEUED, RunStatus.RUNNING):
-            await self._update(run_id, status=RunStatus.CANCELLED)
-            await self._bridge.publish(run_id, "status", {"status": "cancelled"})
-            await self._bridge.publish_end(run_id)
-        if run_id not in self._expired_streams:
-            self._schedule_cleanup(run_id)
-        return await self.get_run(run_id)
 
     async def aclose(self) -> None:
         """取消仍在执行的后台任务，用于应用关闭。"""
@@ -233,59 +171,74 @@ class RunManager:
 
         task.add_done_callback(finished)
 
-    async def _execute(self, *, run_id: str, message: str) -> None:
+    async def _execute(self, run_id: str, message: str) -> None:
         """在后台执行 Agent，并将成功或失败写回 Run 快照。"""
 
         try:
-            # 将启动阶段也放进 try，确保此处取消同样执行终态处理。
+            # 开始执行任务，更新快照状态
             await self._update(run_id, status=RunStatus.RUNNING)
-            await self._bridge.publish(run_id, "status", {"status": "running"})
+            # 更新状态需要推送一个更新事件
+            await self._bridge.publish(run_id=run_id, event="status", data={"status": "running"})
             snapshot = await self.get_run(run_id)
             # thread_id 同时进入 checkpoint 配置和业务 Context：前者用于恢复
             # 对话状态，后者供 Agent/中间件读取本次请求所属的用户与 thread。
-            output_parts: list[str] = []
-            # 同一个字典传入整个图调用，供中间件按本次 Run 隔离运行状态。
+            thread_config = {"configurable": {"thread_id": snapshot.thread_id}}
+            print(message)
             context = {
                 "thread_id": snapshot.thread_id,
                 "user_id": snapshot.user_id,
             }
             stream = self._agent.astream(
-                {"messages": [HumanMessage(content=message)]},
-                config=thread_config(snapshot.thread_id),
+                # create_agent() 的状态字段固定为 messages（复数）。
+                input={"messages": [HumanMessage(content=message)]},
+                config=thread_config,
                 context=context,
-                stream_mode="messages",
+                stream_mode=["messages", "values"]
             )
-            # messages 模式返回 (消息块, 元数据)。这里只向客户端转发文本块。
-            async for message_chunk, _metadata in stream:
-                # 工具返回值也可能出现在 messages 流中；HTTP 输出只属于 AI 回复。
-                if not isinstance(message_chunk, (AIMessage, AIMessageChunk)):
+            # messages 模式返回 (消息块, 元数据)。
+            final_message = None
+            async for mode, chunk in stream:
+                if mode == "values":
+                    # 最终 State 包含中间件生成的降级消息和清理后的工具调用。
+                    messages = chunk.get("messages", [])
+                    final_message = messages[-1] if messages and isinstance(messages[-1], AIMessage) else None
                     continue
-                content = message_chunk.content
-                if isinstance(content, str) and content:
-                    output_parts.append(content)
-                    await self._bridge.publish(run_id, "message", {"content": content})
-
-            output = "".join(output_parts)
-            await self._update(
-                run_id,
-                status=RunStatus.COMPLETED,
-                output=output,
-            )
+                message_chunk, _metadata = chunk
+                if isinstance(message_chunk, (AIMessage, AIMessageChunk)):
+                    # AI 事件包含正文、推理字段，以及模型发起的工具调用参数。
+                    payload = message_chunk_to_stream_payload(message_chunk)
+                    if payload:
+                        await self._bridge.publish(run_id, "message", payload)
+                elif isinstance(message_chunk, ToolMessage):
+                    # ToolMessage 是工具真正执行后的结果，使用独立事件交给前端展示。
+                    await self._bridge.publish(
+                        run_id,
+                        "tool",
+                        tool_message_to_stream_payload(message_chunk),
+                    )
+            await self._update(run_id, status=RunStatus.COMPLETED)
             await self._bridge.publish(
                 run_id,
                 "status",
                 {
                     "status": "completed",
-                    "output": output,
                     "stop_reason": context.get("stop_reason"),
                     "token_usage": context.get("token_usage"),
-                },
+                    "model_error": {
+                        "reason": final_message.additional_kwargs.get("error_reason"),
+                        "type": final_message.additional_kwargs.get("error_type"),
+                    } if final_message is not None and final_message.additional_kwargs.get("deerflow_error_fallback") else None,
+                    "final_content": final_message.content if final_message is not None else None,
+                }
             )
+
         except asyncio.CancelledError:
+            # 取消不是普通失败。保留该异常，让上层关闭或后续取消逻辑处理。
             await self._update(run_id, status=RunStatus.CANCELLED)
             await self._bridge.publish(run_id, "status", {"status": "cancelled"})
             raise
         except Exception as exc:
+            logging.error(exc)
             # 教学版本把异常转换成可查询的 failed 状态，避免后台任务静默失败。
             await self._update(
                 run_id,
@@ -303,12 +256,11 @@ class RunManager:
             self._schedule_cleanup(run_id)
 
     async def _update(
-        self,
-        run_id: str,
-        *,
-        status: RunStatus,
-        output: str | None = None,
-        error: str | None = None,
+            self,
+            run_id: str,
+            *,
+            status: RunStatus,
+            error: str | None = None,
     ) -> None:
         """在锁内原子更新 Run 的状态与结果。"""
 
@@ -316,15 +268,49 @@ class RunManager:
             snapshot = self._runs[run_id]
             snapshot.status = status
             snapshot.updated_at = datetime.now(UTC)
-            snapshot.output = output
             snapshot.error = error
 
-    @staticmethod
-    def _extract_output(result: dict[str, Any]) -> str:
-        """从 Agent State 的最后一条消息提取面向用户的回答。"""
+    # async def stream_create_run(self,
+    #                      *,
+    #                      thread_id: str,
+    #                      user_id: str,
+    #                      message: str) -> AsyncIterator[Any]:
+    #     run_snapshot = await self.create_run(thread_id=thread_id, user_id=user_id, message=message)
+    #     async for event in self.stream(run_snapshot.run_id, last_event_id=None):
+    #         yield event
 
-        messages = result.get("messages", [])
-        if not messages:
-            return ""
-        content = messages[-1].content
-        return content if isinstance(content, str) else str(content)
+    async def stream(self, run_id: str, last_event_id: str | None = None) -> AsyncIterator[Any]:
+        await self.get_run(run_id)
+        # 日志已回收时不能重新创建一个空流，否则订阅者会永久等待。
+        if run_id in self._expired_streams:
+            yield StreamGap(last_event_id, None, None)
+            return
+        async for event in self._bridge.subscribe(
+                run_id,
+                last_event_id=last_event_id):
+            yield event
+
+    async def cancel_run(self, run_id: str) -> RunSnapshot:
+        """
+        取消指定run_id的任务
+        """
+        await self.get_run(run_id)
+        task = self._tasks.get(run_id)
+
+        if task is not None and not task.done():
+            # 同时到达的多个取消请求只发送一次取消信号，避免打断清理代码。
+            if not task.cancelling():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        # 协程开始之前就被取消时，其内部 except/finally 都不会执行。
+        # 此处补齐终态与 END；已完成或失败的 Run 不会被覆盖。
+        snapshot = await self.get_run(run_id)
+        if snapshot.status in (RunStatus.QUEUED, RunStatus.RUNNING):
+            await self._update(run_id, status=RunStatus.CANCELLED)
+            await self._bridge.publish(run_id, "status", {"status": "cancelled"})
+            await self._bridge.publish_end(run_id)
+        if run_id not in self._expired_streams:
+            self._schedule_cleanup(run_id)
+
+        return await self.get_run(run_id)

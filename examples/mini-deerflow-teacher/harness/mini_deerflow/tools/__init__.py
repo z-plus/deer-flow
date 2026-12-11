@@ -1,5 +1,4 @@
-"""阶段 1 与阶段 7：内置工具。"""
+"""Stages 1 and 7: built-in agent tools."""
+from .arithmetic import *
 
-from .arithmetic import add
-
-__all__ = ["add"]
+__all__ = [add, multiply]

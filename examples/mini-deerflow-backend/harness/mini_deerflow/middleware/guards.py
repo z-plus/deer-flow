@@ -1,6 +1,6 @@
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolRetryMiddleware
 
-from mini_deerflow.middleware.llm_error_handing import LLMErrorHandlingMiddleware
+from mini_deerflow.middleware.llm_error_handling import LLMErrorHandlingMiddleware
 from mini_deerflow.middleware.loop_detection import LoopDetectionMiddleware
 from mini_deerflow.middleware.summarization import SummarizationMiddleware
 from mini_deerflow.middleware.token_budget import TokenBudgetMiddleware

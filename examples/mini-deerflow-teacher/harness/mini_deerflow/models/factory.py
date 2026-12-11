@@ -1,19 +1,31 @@
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_deepseek import ChatDeepSeek
-from langchain_openai import ChatOpenAI
+
+from mini_deerflow.models.provider_custom import ProviderCustom
+from mini_deerflow.models.provider_deepseek import ProviderDeepSeek
+from mini_deerflow.models.provider_openai import ProviderOpenAI
+
+_PROVIDERS = {
+    "openai": ProviderOpenAI,
+    "deepseek": ProviderDeepSeek,
+    "custom": ProviderCustom,
+}
 
 
 def create_chat_model(
-    name: str | None = None,
+    model: str,
     provider: str = "openai",
+    *,
+    app_config: dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> BaseChatModel:
-    """创建聊天模型，但不调用模型，也不主动读取凭据。"""
+    """Create an OpenAI, DeepSeek, or custom OpenAI-compatible chat model."""
+    try:
+        model_provider = _PROVIDERS[provider.lower()]
+    except KeyError as exc:
+        supported = ", ".join(_PROVIDERS)
+        raise ValueError(f"Unsupported model provider {provider!r}; expected one of: {supported}") from exc
 
-    if provider == "openai":
-        return ChatOpenAI(model=name, **kwargs)
-    if provider == "deepseek":
-        return ChatDeepSeek(model=name, **kwargs)
-    raise ValueError(f"Unknown provider: {provider}")
+    config = {**(app_config or {}), **kwargs}
+    return model_provider.model_factory(model=model, **config)

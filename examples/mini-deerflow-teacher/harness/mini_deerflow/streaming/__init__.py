@@ -8,7 +8,7 @@ from .base import (
     StreamGap,
     StreamItem,
 )
-from .bridge import MemoryStreamBridge
+from .memory import MemoryStreamBridge
 from .simple_memory import SimpleMemoryStreamBridge
 
 __all__ = [

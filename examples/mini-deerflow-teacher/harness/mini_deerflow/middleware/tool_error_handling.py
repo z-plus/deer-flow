@@ -41,10 +41,13 @@ CancelledError 在当前 Python 中属于 BaseException，不会被 except Excep
 """
 
 import logging
+from typing import Callable, Awaitable, Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langgraph.errors import GraphBubbleUp
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +56,10 @@ class ToolErrorHandlingMiddleware(AgentMiddleware):
     """将普通工具异常转换为配对的错误消息，保留框架控制信号。"""
 
     def _error(self, request, exc):
-        name = request.tool_call.get("name") or "unknown_tool"
+        name = request.tool_call.get("name") or "unknown_tool_name"
         call_id = request.tool_call.get("id") or "missing_tool_call_id"
-        detail = (str(exc).strip() or type(exc).__name__)[:500]
+        # 视情况要不要截断异常长度
+        detail = (str(exc).strip() or  type(exc).__name__)
         logger.error("工具执行失败：%s", name, exc_info=exc)
         return ToolMessage(
             content=f"工具 {name} 执行失败：{type(exc).__name__}: {detail}。请调整参数或选择其他工具。",
@@ -64,16 +68,18 @@ class ToolErrorHandlingMiddleware(AgentMiddleware):
             status="error",
         )
 
-    def wrap_tool_call(self, request, handler):
+    def wrap_tool_call(self, request: ToolCallRequest,
+                       handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]]) -> ToolMessage | Command[Any]:
         try:
             return handler(request)
         except GraphBubbleUp:
             # interrupt 等属于图控制流，不能伪装成普通工具失败。
             raise
-        except Exception as exc:
-            return self._error(request, exc)
+        except Exception as e:
+            return self._error(request, e)
 
-    async def awrap_tool_call(self, request, handler):
+    async def awrap_tool_call(self, request: ToolCallRequest, handler: Callable[
+        [ToolCallRequest], Awaitable[ToolMessage | Command[Any]]]) -> ToolMessage | Command[Any]:
         try:
             return await handler(request)
         except GraphBubbleUp:

@@ -1,5 +1,16 @@
 # Mini DeerFlow Teacher
 
+## 与作业代码对齐
+
+阶段 1～6 的中间件、模型工厂、工具、RunManager、SSE 路由与内存流桥接已按
+mini-deerflow-backend 对齐。使用 `python -m app.cli --reload` 启动，模型工厂
+参数使用 `model=`，模型配置继续由环境提供。`agent.py` 支持作业工厂入口；
+早期 `graph.py`、`bridge.py` 导入保留兼容，不维护
+独立运行逻辑。正式流实现为 `streaming/memory.py`，错误实现文件名沿用作业的
+`llm_error_handling.py`。
+
+前端调试台仍在 backend/frontend，本次没有复制浏览器依赖和本地配置。
+
 复习与面试：[上下文摘要完整笔记](../mini-deerflow-backend/docs/context-summarization-interview.md)，
 覆盖基础压缩、生产分块摘要、模型回退和记忆钩子，并区分已实现范围。
 

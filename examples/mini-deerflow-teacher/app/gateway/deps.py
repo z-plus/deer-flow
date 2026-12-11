@@ -9,11 +9,8 @@ from typing import Callable, TypeVar, cast
 from fastapi import HTTPException, Request
 
 from mini_deerflow.runtime import RunManager
-from mini_deerflow.streaming import MemoryStreamBridge
-
 
 T = TypeVar("T")
-
 
 def _require(attr: str, label: str) -> Callable[[Request], T]:
     """创建一个从 ``request.app.state`` 读取服务的依赖函数。"""
@@ -26,14 +23,8 @@ def _require(attr: str, label: str) -> Callable[[Request], T]:
 
     return dependency
 
-
 # 路由通过这个函数获取 lifespan 创建的全局 RunManager。
 get_run_manager: Callable[[Request], RunManager] = _require(
     "run_manager",
     "RunManager",
-)
-
-get_stream_bridge: Callable[[Request], MemoryStreamBridge] = _require(
-    "stream_bridge",
-    "StreamBridge",
 )

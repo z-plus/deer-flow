@@ -20,10 +20,10 @@ class RequestContext(TypedDict):
 
 
 def make_lead_agent(
-    *,
     model: BaseChatModel,
     tools: Sequence[BaseTool],
     checkpointer: BaseCheckpointSaver | None = None,
+    *,
     loop_warn_threshold: int = 3,
     loop_hard_limit: int = 5,
     summary_trigger_tokens: int = 12000,

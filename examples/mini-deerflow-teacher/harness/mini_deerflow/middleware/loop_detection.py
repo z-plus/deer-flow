@@ -57,9 +57,15 @@ after_model 发生在工具节点执行之前。如果此时把警告插在 AIMe
 
 import json
 from collections import deque
+from typing import Callable, Awaitable, Any
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import HumanMessage
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ExtendedModelResponse
+from langchain.agents.middleware.types import StateT, ResponseT
+from langchain_core.messages import HumanMessage, ToolMessage, AIMessage
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.runtime import Runtime
+from langgraph.types import Command
+from langgraph.typing import ContextT
 
 _KEY = "_teacher_loop_detection"
 _WARNING = "检测到重复工具调用，请停止重复操作，依据已有结果完成回答；无法完成时说明原因。"
@@ -76,23 +82,30 @@ class LoopDetectionMiddleware(AgentMiddleware):
             raise ValueError("循环检测阈值必须是整数")
         if not 1 <= warn_threshold < hard_limit <= window_size:
             raise ValueError("要求 1 <= 警告阈值 < 停止阈值 <= 窗口大小")
+        # 警告阈值
         self.warn_threshold = warn_threshold
+        # 硬限制
         self.hard_limit = hard_limit
+        # 滑动窗口大小
         self.window_size = window_size
 
     def _scope(self, runtime):
+        # 设置当前工具调用的loop循环检测
         if not isinstance(runtime.context, dict):
-            raise ValueError("教学运行时需要字典 context，以隔离每次 Run 的检测状态")
+            raise ValueError("loop检查的字典存入 context，以隔离每次 Run 的检测状态")
         return runtime.context.setdefault(_KEY, {"history": deque(maxlen=self.window_size), "pending": False, "warned": set()})
+
 
     def before_agent(self, state, runtime):
         self._scope(runtime)
 
+
     async def abefore_agent(self, state, runtime):
         self.before_agent(state, runtime)
 
-    def after_model(self, state, runtime):
-        message = state["messages"][-1]
+    def after_model(self, state: StateT, runtime: Runtime[ContextT]) -> dict[str, Any] | None:
+        # 获取模型最后一条消息，判断是否调用工具
+        message =state["messages"][-1]
         if not getattr(message, "tool_calls", None):
             return None
         scope = self._scope(runtime)
@@ -100,49 +113,79 @@ class LoopDetectionMiddleware(AgentMiddleware):
         calls = [json.dumps({"name": call["name"], "args": call["args"]}, sort_keys=True, ensure_ascii=False, default=str) for call in message.tool_calls]
         key = json.dumps(sorted(calls))
         scope["history"].append(key)
-        # 取warned和history的交集
+
+        # 取 warned和history的并集，存入到warned中，这些历史工具调用已经出现在了窗口中， 作为警告信息,不再出现的去掉
         scope["warned"].intersection_update(scope["history"])
-        # 在窗口中出现了多少次key
+
+        # 获取 history中出现key的次数
         count = scope["history"].count(key)
+        # 如果key的出现次数大于 hard_limit，则阻止loop
         if count >= self.hard_limit:
+            # 工具循环上限标志
             runtime.context["stop_reason"] = "loop_capped"
             # 同时清除结构化调用、原始调用和内容块中的调用，避免下一轮会话
             # 留下没有 ToolMessage 配对的调用。保留消息 ID，让 reducer 替换原消息。
             content = message.content
             if isinstance(content, list):
+                # 这里需要判断是非并发调用工具之类的情况
+                # 如果content是list，则把工具信息提取出来，封装为content，后续格式化为字符串，给模型，让模型和用户知道调用工具超出上限
                 content = [b for b in content if not isinstance(b, dict) or b.get("type") not in _TOOL_BLOCKS]
                 content = [*content, {"type": "text", "text": _STOP}]
             else:
                 content = f"{content}\n\n{_STOP}" if content else _STOP
+
             extra = dict(message.additional_kwargs)
+            # pop过滤掉工具的调用信息
             extra.pop("tool_calls", None)
             extra.pop("function_call", None)
             metadata = dict(message.response_metadata)
+            # 将调用工具的reason改为正常stop
             if metadata.get("finish_reason") == "tool_calls":
                 metadata["finish_reason"] = "stop"
+            # 插入定义好的工具重复调用上限的message
+            # content 通常是字符串，也可能是多模态内容块列表。
+            # LangChain 标准化后的工具调用列表
+            # {
+            #     "name": "get_weather",
+            #     "args": {"city": "Beijing"},
+            #     "id": "call_123",
+            #     "type": "tool_call"
+            # }
+            # invalid_tool_calls:保存解析失败的工具调用。
+            # additional_kwargs: extra 保存额外的、通常与具体模型供应商有关的原始数据。例如某些模型会在这里存放原始 tool_calls、函数调用信息或其他非标准字段。
+            # response_metadata: metadata 模型响应的附加信息。 常见内容包括模型名称、结束原因、响应头、日志概率和 token 统计等，例如：
+            # metadata = {
+            #     "model_name": "gpt-4.1",
+            #     "finish_reason": "stop"
+            # }
             replacement = message.model_copy(update={"content": content, "tool_calls": [], "invalid_tool_calls": [], "additional_kwargs": extra, "response_metadata": metadata})
+
             return {"messages": [replacement]}
+
         if count >= self.warn_threshold and key not in scope["warned"]:
             scope["warned"].add(key)
             scope["pending"] = True
+
         return None
 
-    async def aafter_model(self, state, runtime):
+    async def aafter_model(self, state: StateT, runtime: Runtime[ContextT]) -> dict[str, Any] | None:
         return self.after_model(state, runtime)
+
 
     def _request(self, request):
         scope = self._scope(request.runtime)
         if not scope["pending"]:
             return request, False
         scope["pending"] = False
-        # 只能等工具结果全部配对之后，在下一次模型请求末尾注入警告。
         return request.override(messages=[*request.messages, HumanMessage(content=_WARNING, name="loop_warning")]), True
 
+    # 下一次模型调用前，把循环警告注入给模型。
     def wrap_model_call(self, request, handler):
         updated, injected = self._request(request)
         try:
             return handler(updated)
         except Exception:
+            # 如果注入消息失败，重新将 tool loop pending 处理设置为 true
             if injected:
                 self._scope(request.runtime)["pending"] = True
             raise
@@ -156,8 +199,8 @@ class LoopDetectionMiddleware(AgentMiddleware):
                 self._scope(request.runtime)["pending"] = True
             raise
 
-    def after_agent(self, state, runtime):
+    def after_agent(self, state: StateT, runtime: Runtime[ContextT]) -> dict[str, Any] | None:
         self._scope(runtime)["pending"] = False
 
-    async def aafter_agent(self, state, runtime):
+    async def aafter_agent(self, state: StateT, runtime: Runtime[ContextT]) -> dict[str, Any] | None:
         self.after_agent(state, runtime)
