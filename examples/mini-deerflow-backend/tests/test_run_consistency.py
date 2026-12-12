@@ -152,4 +152,3 @@ def test_queued_cancellation_does_not_start_agent():
         await bridge.close()
 
     asyncio.run(run())
-

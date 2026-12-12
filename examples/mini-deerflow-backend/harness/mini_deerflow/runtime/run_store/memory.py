@@ -42,4 +42,3 @@ class MemoryRunStore(RunStore):
                 snapshot, status=status, error=error, updated_at=datetime.now(UTC)
             )
             return True
-

@@ -20,4 +20,3 @@ async def await_drained(awaitable):
         if not task.cancelled():
             task.exception()
         raise
-

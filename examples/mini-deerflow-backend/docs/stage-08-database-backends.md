@@ -144,4 +144,3 @@ finally 通过 Task + shield 排空关闭操作；shield 只隔离外层取消�
 专用 PostgreSQL 联调入口使用 MINI_DEERFLOW_TEST_POSTGRES_URL，不自动拿生产 DATABASE_URL 做测试。未提供专用库时测试会明确跳过，这不等于 PostgreSQL 服务联调已经通过。
 
 面试时可以说：统一数据库配置控制 Run 元数据和 checkpoint，ORM 与 LangGraph saver 各自拥有连接，通过 Gateway 的异步上下文统一管理生命周期；同时明确区分“数据落库”“事件重放”和“任务续跑”，不把它们混成同一能力。
-
