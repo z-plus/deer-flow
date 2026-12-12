@@ -1,5 +1,8 @@
 # 统一配置、缓存与按 Run 动态加载
 
+数据库扩展：新增 database 节，同时控制 RunStore 与 checkpoint，变化需重启。
+配置示例与生命周期见 [数据库后端讲义](stage-08-database-backends.md)。
+
 ## 阅读顺序
 
 1. `config.example.yaml`：支持的模型、中间件与 Sandbox 配置。

@@ -1,1 +1,6 @@
-"""阶段 8：可持久化的本地运行记录与事件。"""
+"""应用记录和 checkpoint 的统一存储生命周期。"""
+
+from .config import DatabaseConfig
+from .provider import open_storage
+
+__all__ = ["DatabaseConfig", "open_storage"]

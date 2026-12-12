@@ -2,7 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage'
 
-const KEY = 'mini-deerflow-conversations-v1'
+// 仅用于一次性迁移；新对话、回答和事件均由服务端落库。
+const LEGACY_KEY = 'mini-deerflow-conversations-v1'
+const loading = ref(false)
 const conversations = ref([])
 const selected = ref('')
 const draft = ref('')
@@ -18,30 +20,60 @@ const active = computed(() => current.value?.messages.findLast(m => m.role === '
 const pending = computed(() => active.value && !['completed', 'failed', 'cancelled'].includes(active.value.status))
 let controller, retryTimer, generation = 0
 
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ conversations: conversations.value, selected: selected.value })) }
-  catch { notice.value = '浏览器存储空间不足，当前消息无法保存。' }
-}
 function stop() {
   generation++
   clearTimeout(retryTimer)
   controller?.abort()
   connected.value = false
 }
-function newChat() {
+async function newChat() {
+  if (sending.value || loading.value) return
   stop()
-  const id = crypto.randomUUID()
-  conversations.value.unshift({ id, title: '新对话', user: 'local-user', messages: [] })
-  selected.value = id
+  loading.value = true
   notice.value = ''
-  save()
+  try {
+    const chat = await (await checked(await fetch('/api/threads', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'local-user' }),
+    }))).json()
+    chat.messages = []
+    conversations.value.unshift(chat)
+    selected.value = chat.id
+  } catch (exc) { notice.value = `创建对话失败：${exc.message}` }
+  finally { loading.value = false }
 }
-function selectChat(id) {
+function hydrate(chat) {
+  chat.messages ||= []
+  for (const reply of chat.messages) {
+    if (reply.role !== 'assistant') continue
+    const status = reply.status, error = reply.error
+    const terminalEvent = (reply.storedEvents || []).some(event => event.event === 'status' && ['completed', 'failed', 'cancelled'].includes(event.data?.status))
+    for (const event of reply.storedEvents || []) {
+      consume(`id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}`, reply, true)
+    }
+    delete reply.storedEvents
+    if (!reply.live && !terminalEvent) { reply.status = status; reply.error = error || reply.error }
+    if (reply.interrupted && !terminalEvent) {
+      reply.status = 'failed'
+      reply.error = '服务已重启，之前的执行已中断；历史内容已从数据库恢复。'
+    }
+  }
+  return chat
+}
+async function selectChat(id) {
   stop()
+  const token = generation
   selected.value = id
   notice.value = ''
-  save()
-  if (pending.value && active.value.runId) void subscribe(active.value)
+  loading.value = true
+  try {
+    const chat = hydrate(await (await checked(await fetch(`/api/threads/${encodeURIComponent(id)}`))).json())
+    if (token !== generation) return
+    const index = conversations.value.findIndex(c => c.id === id)
+    if (index >= 0) conversations.value[index] = chat
+  } catch (exc) { if (token === generation) notice.value = `读取对话失败：${exc.message}` }
+  finally { if (token === generation) loading.value = false }
+  if (token === generation && active.value?.live && !active.value.ended) void subscribe(active.value)
   scrollBottom()
 }
 function scrollBottom() {
@@ -114,8 +146,8 @@ async function checked(response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
   return response
 }
-// 消息内容和游标一起保存。刷新时只消费游标之后的事件，避免重复拼接文本。
-function consume(frame, reply) {
+// 数据库保存消息事件与序号；刷新时先重建展示，再从最新游标继续订阅。
+function consume(frame, reply, replay = false) {
   let id = '', event = 'message'
   const lines = []
   for (const line of frame.split('\n')) {
@@ -131,10 +163,10 @@ function consume(frame, reply) {
   // 原始帧先记录，再做业务去重；心跳、未知事件和重放帧也保留供排查。
   reply.events ||= []
   reply.events.unshift({ id, event: !lines.length && frame.startsWith(':') ? 'heartbeat' : event, data, raw: frame })
-  if (!lines.length) { save(); return false }
+  if (!lines.length) { return false }
   if (id && reply.cursor) {
     const seq = value => Number(value.split('-').at(-1))
-    if (seq(id) <= seq(reply.cursor)) { save(); return false }
+    if (seq(id) <= seq(reply.cursor)) { return false }
   }
   if (event === 'message') {
     reply.content += text(data.content)
@@ -165,9 +197,15 @@ function consume(frame, reply) {
     reply.error = '部分历史事件已被服务端裁剪，回答可能不完整。'
   }
   if (id) reply.cursor = id
-  if (event === 'end') reply.ended = true
-  save()
-  scrollBottom()
+  if (event === 'end') {
+    reply.ended = true
+    if (!['completed', 'failed', 'cancelled'].includes(reply.status)) {
+      reply.status = 'failed'
+      reply.error = '执行已中断，历史事件已读取完毕。'
+    }
+  }
+
+  if (!replay) scrollBottom()
   return event === 'end' || event === 'gap'
 }
 async function subscribe(reply) {
@@ -205,7 +243,7 @@ async function subscribe(reply) {
       if (exc.message.startsWith('HTTP 404')) {
         reply.status = 'failed'
         reply.error = '服务端找不到此 Run，可能已经重启。已保存的聊天记录仍可查看。'
-        save()
+
       }
     }
   } finally {
@@ -220,7 +258,7 @@ async function subscribe(reply) {
   }
 }
 async function send() {
-  if (!draft.value.trim() || sending.value || pending.value) return
+  if (!draft.value.trim() || sending.value || pending.value || loading.value || !current.value) return
   const chat = current.value
   const content = draft.value.trim()
   const userMessage = { id: crypto.randomUUID(), role: 'user', content }
@@ -232,7 +270,7 @@ async function send() {
   draft.value = ''
   sending.value = true
   notice.value = ''
-  save()
+
   scrollBottom()
   try {
     const response = await checked(await fetch(`/api/threads/${encodeURIComponent(chat.id)}/runs`, {
@@ -242,9 +280,9 @@ async function send() {
     target.runId = snapshot.run_id
     target.status = snapshot.status
     target.snapshot = snapshot
-    save()
+
     if (selected.value === chat.id) void subscribe(target)
-  } catch (exc) { target.status = 'failed'; target.error = exc.message; save() }
+  } catch (exc) { target.status = 'failed'; target.error = exc.message;  }
   finally { sending.value = false }
 }
 async function query() {
@@ -252,7 +290,7 @@ async function query() {
   try {
     const reply = active.value
     reply.snapshot = await (await checked(await fetch(`/api/runs/${encodeURIComponent(reply.runId)}`))).json()
-    save()
+
   } catch (exc) { notice.value = exc.message }
 }
 
@@ -270,7 +308,7 @@ async function cancelRun() {
     reply.snapshot = snapshot
     reply.status = snapshot.status
     reply.error = snapshot.error || ''
-    save()
+
     // 保留 SSE 订阅，让剩余消息和 end 正常到达；断线时终态会阻止自动重连。
   } catch (exc) {
     notice.value = `停止生成失败：${exc.message}`
@@ -278,21 +316,30 @@ async function cancelRun() {
     cancellingRun.value = ''
   }
 }
-onMounted(() => {
+onMounted(async () => {
+  loading.value = true
   try {
-    const stored = JSON.parse(localStorage.getItem(KEY) || 'null')
-    if (Array.isArray(stored?.conversations)) {
-      conversations.value = stored.conversations
-      selected.value = stored.selected
-      // 创建请求尚未拿到 run_id 就刷新时，无法安全重发，避免重复执行。
-      for (const chat of conversations.value) for (const reply of chat.messages) {
-        if (reply.role === 'assistant' && !reply.runId) { reply.status = 'failed'; reply.error = '创建请求被页面刷新打断，请重新发送。' }
-      }
+    // 迁移确认成功后才删除旧缓存。失败不清空，避免网络错误造成历史丢失。
+    let legacy = null
+    try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null') }
+    catch { notice.value = '旧浏览器记录暂时无法读取；数据库会话仍可使用。' }
+    if (Array.isArray(legacy?.conversations) && legacy.conversations.length) {
+      try {
+        await checked(await fetch('/api/threads/import', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: 'local-user', conversations: legacy.conversations }),
+        }))
+        try { localStorage.removeItem(LEGACY_KEY) } catch { /* 已确认落库，清理失败不影响读取。 */ }
+      } catch (exc) { notice.value = `旧记录迁移失败，已保留原数据：${exc.message}` }
     }
-  } catch { notice.value = '保存的会话无法读取，已创建新对话。' }
-  if (!current.value) newChat()
-  else if (pending.value && active.value.runId) void subscribe(active.value)
-  scrollBottom()
+    const migrationNotice = notice.value
+    conversations.value = await (await checked(await fetch('/api/threads'))).json()
+    loading.value = false
+    if (conversations.value.length) await selectChat(conversations.value[0].id)
+    else await newChat()
+    if (migrationNotice) notice.value = migrationNotice
+  } catch (exc) { notice.value = `读取数据库对话失败：${exc.message}` }
+  finally { loading.value = false }
 })
 onBeforeUnmount(stop)
 </script>
@@ -301,15 +348,15 @@ onBeforeUnmount(stop)
   <div class="chat-shell">
     <aside class="sidebar">
       <div class="brand">◈ Mini DeerFlow</div>
-      <button class="primary" @click="newChat" :disabled="sending">＋ 新对话</button>
+      <button class="primary" @click="newChat" :disabled="sending || loading">＋ 新对话</button>
       <div class="conversation-heading">对话记录 <span>{{ conversations.length }}</span></div>
       <nav class="conversation-list" aria-label="对话记录">
-        <button v-for="chat in conversations" :key="chat.id" class="conversation" :class="{ selected: selected === chat.id }" :aria-current="selected === chat.id ? 'page' : undefined" :title="chat.title" @click="selectChat(chat.id)" :disabled="sending">
+        <button v-for="chat in conversations" :key="chat.id" class="conversation" :class="{ selected: selected === chat.id }" :aria-current="selected === chat.id ? 'page' : undefined" :title="chat.title" @click="selectChat(chat.id)" :disabled="sending || loading">
           <svg class="conversation-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-3 2v-10a9 9 0 0 1 18 0Z" /></svg>
           <span class="conversation-title">{{ chat.title }}</span>
         </button>
       </nav>
-      <p class="hint">会话保存在当前浏览器<br>刷新页面自动恢复输出</p>
+      <p class="hint">对话与消息保存在数据库<br>刷新后从服务端恢复</p>
     </aside>
     <main class="chat-main">
       <header><div><strong>{{ current?.title || '新对话' }}</strong><p>Mini DeerFlow · 持续对话</p></div><div class="actions"><span class="badge" :class="{ live: connected }">{{ connected ? '● 正在接收' : pending ? '等待重新连接' : '就绪' }}</span><button @click="panel = !panel">{{ panel ? '收起详情' : '调试详情' }}</button></div></header>
@@ -348,7 +395,7 @@ onBeforeUnmount(stop)
           </div>
         </article>
       </section>
-      <form class="composer" @submit.prevent="send"><textarea v-model="draft" rows="3" placeholder="发送消息… Enter 发送，Shift + Enter 换行" @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"></textarea><div class="composer-footer"><span>{{ pending ? '当前回答尚未结束，可刷新页面继续接收' : '同一会话自动保留上下文' }}</span><button v-if="pending" type="button" @click="cancelRun" :disabled="!active?.runId || !!cancellingRun">{{ cancellingRun === active?.runId ? '正在停止…' : '停止生成 ■' }}</button><button v-else class="primary" :disabled="!draft.trim() || sending">发送 ↑</button></div></form>
+      <form class="composer" @submit.prevent="send"><textarea v-model="draft" rows="3" placeholder="发送消息… Enter 发送，Shift + Enter 换行" @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"></textarea><div class="composer-footer"><span>{{ pending ? '当前回答尚未结束，可刷新页面继续接收' : '同一会话自动保留上下文' }}</span><button v-if="pending" type="button" @click="cancelRun" :disabled="!active?.runId || !!cancellingRun">{{ cancellingRun === active?.runId ? '正在停止…' : '停止生成 ■' }}</button><button v-else class="primary" :disabled="!draft.trim() || sending || loading">发送 ↑</button></div></form>
     </main>
     <aside v-if="panel" class="debug-panel"><h2>调试详情</h2><label>Thread ID</label><code>{{ current?.id }}</code><label>Run ID</label><code>{{ active?.runId || '—' }}</code><label>Last-Event-ID</label><code>{{ active?.cursor || '—' }}</code><div class="actions"><button @click="query" :disabled="!active?.runId">查询状态</button><button @click="subscribe(active)" :disabled="!active?.runId || connected">重新连接</button><button @click="stop" :disabled="!connected">断开</button></div><p class="hint">断开只停止接收，后台 Run 仍继续执行。</p><pre v-if="active?.snapshot">{{ JSON.stringify(active.snapshot, null, 2) }}</pre><h3>全部接收帧（{{ active?.events?.length || 0 }}）</h3><p class="hint">最新在前，包含心跳和重放帧。展开可查看全部字段与原始 SSE。</p><details v-for="(event, index) in active?.events" :key="index" :open="event.event === 'status' || event.event === 'end'"><summary>{{ event.event }} · {{ event.id || '控制帧' }}</summary><pre>{{ JSON.stringify(event.data, null, 2) }}</pre><details v-if="event.raw"><summary>原始 SSE 帧</summary><pre>{{ event.raw }}</pre></details></details></aside>
   </div>

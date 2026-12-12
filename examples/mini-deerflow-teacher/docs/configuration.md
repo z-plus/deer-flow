@@ -1,5 +1,8 @@
 # Teacher 统一配置
 
+数据库扩展：新增 database 节，同时控制 RunStore 与 checkpoint，变化需重启。
+配置示例和生命周期见 [数据库后端讲义](stage-08-database-backends.md)。
+
 ## 从哪里看
 
 1. `config.example.yaml`：所有已开放参数与中文用途说明。

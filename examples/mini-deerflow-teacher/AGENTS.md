@@ -1,5 +1,23 @@
 # Teacher 教学实现
 
+数据库对话接口、会话轮次登记和 DatabaseStreamBridge 与作业同步，见
+docs/stage-08-conversations.md。展示历史与 checkpoint 分开，不能让摘要
+删除已保存的对话事件；数据库事件不走内存延迟淘汰。旧记录迁移需幂等。
+
+RunStore 与 checkpoint 后端统一由 database 配置选择。persistence/provider.py
+管理连接与引擎生命周期，Gateway 排空 Manager 后才能退出存储上下文。
+database 与 model/sandbox 一样是启动快照，不能被配置热更新在线替换。
+SQLite 共用 deerflow.db；PostgreSQL 使用 asyncpg ORM + psycopg checkpoint 池。
+只创建当前教学表，尚未移植生产 Alembic、自定义 schema 和多 worker 恢复。
+实际能力与验证范围见 docs/stage-08-database-backends.md。
+
+阶段 8 第一课：Run 数据契约位于 runtime/run_schemas.py，存储接口与内存实现
+位于 runtime/run_store/。RunManager 通过 Store 读写元数据，自己只管理 Task
+与执行流程；不得再维护第二份 Run 记录字典。Gateway 创建并注入 Store，
+排空 Manager 后才关闭它；外部注入的 Store 不由 Manager 越权关闭。
+本课未提供 SQLite、事件持久化、幂等创建或跨进程恢复；验收边界见
+docs/stage-08-run-store.md。原 runtime/runs.py 与公共类型导入保持兼容。
+
 运行策略统一由 Teacher 根目录 config.yaml 提供；config.example.yaml 是可提交
 模板。harness/mini_deerflow/config.py 按路径及 mtime_ns/size/inode 缓存校验结果。
 Gateway lifespan 保存启动快照；app/gateway/agent_runtime.py 每 Run 重新取配置，

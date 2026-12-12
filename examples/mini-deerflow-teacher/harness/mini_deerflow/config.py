@@ -12,6 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from mini_deerflow.sandbox.config import SandboxConfig
+from mini_deerflow.persistence.config import DatabaseConfig
 
 
 class Settings(BaseModel):
@@ -66,6 +67,7 @@ class SandboxSettings(Settings):
 
 
 class AppConfig(Settings):
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     llm_error_handling: LLMErrorConfig = Field(default_factory=LLMErrorConfig)
@@ -122,6 +124,12 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         config = AppConfig.model_validate(raw)
         root = Path(config.sandbox.base_dir).expanduser()
         config.sandbox.base_dir = str((source.parent / root).resolve())
+        db_root = (
+            Path(config.database.sqlite_dir).expanduser()
+            if config.database.sqlite_dir is not None
+            else Path(config.sandbox.base_dir) / "database"
+        )
+        config.database.sqlite_dir = str((source.parent / db_root).resolve())
         # 只有完整解析并验证成功才能更新缓存；错误文件仍明确抛出，
         # 不把半写入或非法配置当作有效配置，也不静默继续使用旧策略。
         _cache[source] = (after, config)

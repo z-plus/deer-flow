@@ -1,3 +1,11 @@
+database:
+  backend: sqlite # memory / sqlite / postgres；修改后重启
+  sqlite_dir: null # 默认 sandbox.base_dir/database，通常为 ~/.mini-deerflow/database
+  postgres_url: "$DATABASE_URL" # postgres 时使用，凭据不要提交 Git
+  pool_size: 5
+  pool_recycle: 300
+  command_timeout: 30.0
+
 # Mini DeerFlow 统一配置；中间件下次 Run 生效，model/sandbox 修改需重启。
 # 不要在此提交 API 密钥。
 model:

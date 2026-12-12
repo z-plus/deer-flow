@@ -26,20 +26,29 @@ class ReloadingAgentRuntime:
         # 此处不执行 Agent、不获取 Run 的 Sandbox 引用，也不启动子进程。
         with self._lock:
             config = load_config()
-            restart = (config.sandbox.model_dump(), config.model.model_dump())
+            restart = (
+                config.database.model_dump(),
+                config.sandbox.model_dump(),
+                config.model.model_dump(),
+            )
             expected = (
+                self._startup.database.model_dump(),
                 self._startup.sandbox.model_dump(),
                 self._startup.model.model_dump(),
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "model/sandbox 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
-                update={"sandbox": self._startup.sandbox, "model": self._startup.model},
+                update={
+                    "database": self._startup.database,
+                    "sandbox": self._startup.sandbox,
+                    "model": self._startup.model,
+                },
                 deep=True,
             )
             if config != self._config:

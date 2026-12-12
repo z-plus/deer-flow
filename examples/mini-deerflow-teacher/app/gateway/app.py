@@ -1,14 +1,17 @@
 """Mini DeerFlow Gateway 的启动、生命周期与路由组装。"""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
+from dotenv import load_dotenv
 
 from fastapi import FastAPI
 
-from app.routers import runs
+from app.routers import runs, threads
+from mini_deerflow.streaming.database import DatabaseStreamBridge
 from app.gateway.agent_runtime import ReloadingAgentRuntime
 from mini_deerflow.agents import make_lead_agent
-from mini_deerflow.checkpoints import create_memory_checkpointer
 from mini_deerflow.models import create_chat_model
+from mini_deerflow.persistence.provider import open_storage, drain_close
 from mini_deerflow.runtime import RunManager
 from mini_deerflow.streaming import MemoryStreamBridge
 from mini_deerflow.tools import add
@@ -28,54 +31,61 @@ async def lifespan(app: FastAPI):
     路由通过 Request 获取这些对象，而不是自行创建或持有全局副本。
     """
 
-    # 1. checkpoint 在整个 Gateway 生命周期内共享，保证同一 thread 的
-    # 多次 Run 能恢复之前的消息状态。
-    app.state.checkpointer = create_memory_checkpointer()
-    # 策略只在服务启动时读取；模型参数和 HTTP 请求无权更换 Provider。
-    # 未实现的 remote 会在这里明确失败，不会自动改为宿主机执行。
-    # 统一在启动边界读 YAML、校验，再把同一个快照注入各服务。
-    # 中间件在下一次 Run 开始时选取新快照；基础设施保持启动配置。
+    # .env 只承载凭据引用，策略仍来自 YAML。已有服务环境变量优先。
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+    # 统一数据库配置在启动时读取。底层连接在整个 Gateway 生命周期共享，
+    # 运行中的 Run 不会因为 YAML 热更新突然切换数据库。
     app.state.config = load_config()
-    sandbox_config = app.state.config.sandbox_config()
-    app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
-
-    # Provider 已初始化，随后任何启动错误也必须清理，不能只包住 yield。
-    app.state.run_manager = None
-    app.state.stream_bridge = None
-    try:
-        # 模型、checkpointer、Provider 只在应用生命周期内构建并共享。
-        app.state.model = create_chat_model(
-            **app.state.config.model.model_dump(),
-        )
-        tools = [add, *create_filesystem_tools()]
-        agent = make_lead_agent(
-            model=app.state.model,
-            tools=tools,
-            checkpointer=app.state.checkpointer,
-            config=app.state.config,
-            workspace_root=sandbox_config.base_dir,
-        )
-        app.state.agent = ReloadingAgentRuntime(
-            config=app.state.config,
-            model=app.state.model,
-            tools=tools,
-            checkpointer=app.state.checkpointer,
-            agent=agent,
-        )
-        app.state.stream_bridge = MemoryStreamBridge()
-        app.state.run_manager = RunManager(app.state.agent, app.state.stream_bridge)
-        yield
-    finally:
-        # 先停止执行，后关 Provider。即使前一步清理失败，也尝试关闭事件桥。
+    async with open_storage(app.state.config.database) as storage:
+        app.state.checkpointer = storage.checkpointer
+        app.state.run_store = storage.run_store
+        app.state.conversation_store = storage.conversations
+        app.state.run_manager = None
+        app.state.stream_bridge = None
+        app.state.sandbox_provider = None
         try:
-            if app.state.run_manager is not None:
-                await app.state.run_manager.aclose()
+            sandbox_config = app.state.config.sandbox_config()
+            app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
+            app.state.model = create_chat_model(**app.state.config.model.model_dump())
+            tools = [add, *create_filesystem_tools()]
+            agent = make_lead_agent(
+                model=app.state.model,
+                tools=tools,
+                checkpointer=app.state.checkpointer,
+                config=app.state.config,
+                workspace_root=sandbox_config.base_dir,
+            )
+            app.state.agent = ReloadingAgentRuntime(
+                config=app.state.config,
+                model=app.state.model,
+                tools=tools,
+                checkpointer=app.state.checkpointer,
+                agent=agent,
+            )
+            app.state.stream_bridge = (
+                DatabaseStreamBridge(storage.conversations)
+                if storage.conversations is not None
+                else MemoryStreamBridge()
+            )
+            app.state.run_manager = RunManager(
+                app.state.agent,
+                app.state.stream_bridge,
+                store=app.state.run_store,
+            )
+            yield
         finally:
+            # 必须先等待所有 Run 收尾，让最终状态与 checkpoint 写入完成。
+            # 之后才退出外层 open_storage，关闭 saver 连接/池与 ORM 引擎。
             try:
-                shutdown_sandbox_provider()
+                if app.state.run_manager is not None:
+                    await drain_close(app.state.run_manager.aclose())
             finally:
-                if app.state.stream_bridge is not None:
-                    await app.state.stream_bridge.close()
+                try:
+                    if app.state.sandbox_provider is not None:
+                        shutdown_sandbox_provider()
+                finally:
+                    if app.state.stream_bridge is not None:
+                        await app.state.stream_bridge.close()
 
 
 def create_app() -> FastAPI:
@@ -84,6 +94,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Mini DeerFlow Teacher", lifespan=lifespan)
     # 与 DeerFlow 一致：直接挂载各路由模块公开的 router 对象。
     app.include_router(runs.router)
+    app.include_router(threads.router)
     return app
 
 

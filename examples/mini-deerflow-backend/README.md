@@ -4,7 +4,17 @@
 
 ## 当前状态
 
-本阶段复习与面试：[工作目录、Sandbox、工具与动态配置](docs/stage-07-review-interview.md)。
+本阶段完整复习：[第八阶段：持久化设计、事务与状态一致性](docs/stage-08-review-interview.md)。
+
+对话列表、标题、用户消息和回答事件现由数据库保存，前端不再新增浏览器
+持久化副本。刷新从 API 恢复；旧记录会确认迁移成功后清理，详见
+[数据库对话与事件](docs/stage-08-conversations.md)。使用 sqlite/postgres 后端。
+
+Run 元数据与 checkpoint 已支持统一的 memory/sqlite/postgres 配置，见
+[数据库后端讲义](docs/stage-08-database-backends.md)。配置模板默认 SQLite，
+修改 database 后重启；数据库模式下事件也会落库，重启不自动恢复执行任务。
+
+上一阶段复习：[工作目录、Sandbox、工具与动态配置](docs/stage-07-review-interview.md)。
 
 阶段 01～05 复习文档按“模块设计 → 调用流程 → 实现重点 → 面试追问”组织：
 

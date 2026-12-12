@@ -4,11 +4,12 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from langgraph.checkpoint.memory import InMemorySaver
 
-from app.routers import runs
+from app.routers import runs, threads
+from mini_deerflow.streaming.database import DatabaseStreamBridge
 from mini_deerflow.agents import make_lead_agent
 from mini_deerflow.models import create_chat_model
+from mini_deerflow.persistence.provider import open_storage, drain_close
 from mini_deerflow.runtime import RunManager
 from mini_deerflow.config import load_config
 from mini_deerflow.runtime.agent_runtime import ReloadingAgentRuntime
@@ -33,74 +34,65 @@ async def lifespan(app: FastAPI):
     路由通过 Request 获取这些对象，而不是自行创建或持有全局副本。
     """
     load_dotenv(override=True)
-    # 1. checkpoint 在整个gateway生命周期中共享，保证能够正确回复agent状态
-    app.state.checkpointer = InMemorySaver()
-    # 策略只在服务启动时读取；模型参数和 HTTP 请求无权更换 Provider。
-    # 未实现的 remote 会在这里明确失败，不会自动改为宿主机执行。
-    # 保存启动快照：中间件参数由运行适配器在每次 Run 开始前检查更新；
-    # 模型客户端、Provider 和根目录仍属于需要重启的基础设施。
+    # 统一数据库配置在启动时读取。底层连接在整个 Gateway 生命周期共享，
+    # 运行中的 Run 不会因为 YAML 热更新突然切换数据库。
     app.state.config = load_config()
-    sandbox_config = app.state.config.sandbox_config()
-    app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
-
-    # Provider 已初始化，随后任何启动错误也必须清理，不能只包住 yield。
-    app.state.run_manager = None
-    app.state.stream_bridge = None
-
-    try:
-        # 2. 创建一个模型，后续不用再传递模型参数
-        config = {
-            "api_key": os.getenv("API_KEY"),
-            "base_url": os.getenv("BASE_URL"),
-        }
-        # 模型名称/Provider 来自 YAML；凭据仍沿用当前 .env 接入方式。
-        # 不把 API_KEY 或 BASE_URL 的实际值写入可提交配置模板。
-        app.state.model = create_chat_model(
-            **app.state.config.model.model_dump(), app_config=config
-        )
-
-        # 3. 沿用前面阶段的 lead agent，通过 LangChain create_agent() 创建，
-        # 不在 Gateway 中重新实现 Agent 循环。
-        tools = [add, multiply, division, *create_filesystem_tools()]
-        agent = make_lead_agent(
-            model=app.state.model,
-            tools=tools,
-            checkpointer=app.state.checkpointer,
-            config=app.state.config,
-            # 优先使用服务配置；未配置时放在当前运行用户的主目录下。
-            # Windows 本机通常为 C:/Users/Lenovo/.mini-deerflow，与仓库位置无关。
-            workspace_root=sandbox_config.base_dir,
-        )
-        # RunManager 持有适配器：每次调用先选择图，再执行真正的 Agent。
-        # 正在执行的 Run 保持自己已经选中的图和中间件配置。
-        app.state.agent = ReloadingAgentRuntime(
-            config=app.state.config,
-            model=app.state.model,
-            tools=tools,
-            checkpointer=app.state.checkpointer,
-            agent=agent,
-        )
-
-        # 4. RunManager 持有同一个 lead agent，负责所有 HTTP Run 的异步执行。
-        app.state.stream_bridge = MemoryStreamBridge()
-        app.state.run_manager = RunManager(
-            app.state.agent, bridge=app.state.stream_bridge
-        )
-
-        # yield 之后 FastAPI 开始接受请求，路由此时可以访问 app.state。
-        yield
-    finally:
-        # 5. Gateway 关闭时先清理仍在执行的 Run，避免后台任务泄漏。
-        # 先停止执行，后关 Provider。即使前一步清理失败，也尝试关闭事件桥。
+    async with open_storage(app.state.config.database) as storage:
+        app.state.checkpointer = storage.checkpointer
+        app.state.run_store = storage.run_store
+        app.state.conversation_store = storage.conversations
+        app.state.run_manager = None
+        app.state.stream_bridge = None
+        app.state.sandbox_provider = None
         try:
-            if app.state.run_manager is not None:
-                await app.state.run_manager.aclose()
+            sandbox_config = app.state.config.sandbox_config()
+            app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
+            credentials = {
+                "api_key": os.getenv("API_KEY"),
+                "base_url": os.getenv("BASE_URL"),
+            }
+            app.state.model = create_chat_model(
+                **app.state.config.model.model_dump(), app_config=credentials
+            )
+            tools = [add, multiply, division, *create_filesystem_tools()]
+            agent = make_lead_agent(
+                model=app.state.model,
+                tools=tools,
+                checkpointer=app.state.checkpointer,
+                config=app.state.config,
+                workspace_root=sandbox_config.base_dir,
+            )
+            app.state.agent = ReloadingAgentRuntime(
+                config=app.state.config,
+                model=app.state.model,
+                tools=tools,
+                checkpointer=app.state.checkpointer,
+                agent=agent,
+            )
+            app.state.stream_bridge = (
+                DatabaseStreamBridge(storage.conversations)
+                if storage.conversations is not None
+                else MemoryStreamBridge()
+            )
+            app.state.run_manager = RunManager(
+                app.state.agent,
+                app.state.stream_bridge,
+                store=app.state.run_store,
+            )
+            yield
         finally:
+            # 必须先等待所有 Run 收尾，让最终状态与 checkpoint 写入完成。
+            # 之后才退出外层 open_storage，关闭 saver 连接/池与 ORM 引擎。
             try:
-                shutdown_sandbox_provider()
+                if app.state.run_manager is not None:
+                    await drain_close(app.state.run_manager.aclose())
             finally:
-                if app.state.stream_bridge is not None:
-                    await app.state.stream_bridge.close()
+                try:
+                    if app.state.sandbox_provider is not None:
+                        shutdown_sandbox_provider()
+                finally:
+                    if app.state.stream_bridge is not None:
+                        await app.state.stream_bridge.close()
 
 
 def create_app() -> FastAPI:
@@ -109,6 +101,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Mini DeerFlow Backend", lifespan=lifespan)
     # 与 DeerFlow 一致：直接挂载各路由模块公开的 router 对象。
     app.include_router(runs.router)
+    app.include_router(threads.router)
     return app
 
 

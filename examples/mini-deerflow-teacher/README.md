@@ -1,5 +1,16 @@
 # Mini DeerFlow Teacher
 
+已同步 [数据库会话目录与事件存储](docs/stage-08-conversations.md)，对应作业
+Vue 调试台迁出浏览器存储的完整服务端链路。
+
+已接入 [统一数据库后端](docs/stage-08-database-backends.md)：RunStore 与 checkpoint
+一起配置 memory/sqlite/postgres；数据库变化需重启。SQLite 已做实际重开验证，
+PostgreSQL 需专用测试库联调。数据库展示事件存储已补齐，自动续跑仍未实现。
+
+阶段 8 第一课已提供 [RunStore 参考实现](docs/stage-08-run-store.md)：接口、内存存储、
+RunManager 接入与 Gateway 生命周期。先看 [持久化模块设计](docs/stage-08-persistence-design.md)，
+再看实现。当前仍为内存，SQLite 和事件持久化留待后续课次。
+
 ## 与作业代码对齐
 
 阶段 1～6 的中间件、模型工厂、工具、RunManager、SSE 路由与内存流桥接已按
@@ -19,7 +30,7 @@ Agent 工厂统一放在 `agents/lead_agent/agent.py`，已删除旧 `graph.py`�
 `examples/mini-deerflow-backend` 为参照。发行包名为 `mini-deerflow-teacher`，
 Python 导入包与目标项目一致，使用 `mini_deerflow`。
 
-## 当前进度：阶段 7 第二课（文件与命令工具）
+## 已完成：阶段 7 第二课（文件与命令工具）
 
 已补齐 [Sandbox 接口与 Provider 策略](docs/stage-07-sandbox-provider.md)：
 工具 → 按身份获取 Sandbox → LocalSandbox 执行；`config.yaml` 的 `sandbox.use`
