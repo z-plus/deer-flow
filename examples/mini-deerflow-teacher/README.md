@@ -1,5 +1,7 @@
 # Mini DeerFlow Teacher
 
+第九阶段第二课已接入 [技能加载上下文与工具权限](docs/stage-09-skill-policy.md)：成功加载后保存引用，按 allowed-tools 过滤模型清单并拦截实际工具调用，摘要及 checkpoint 恢复后仍保留策略。
+
 第八阶段已提交。第九阶段先读 [Skills 模块设计与加载链路](docs/stage-09-skills-design.md)，
 从 Skill/Tool 区别、元数据目录和渐进加载开始；Teacher 已接入可信 public 技能的发现、启用校验、目录提示及 read_file 按需读取。配置见 config.example.yaml 的 skills 段，修改后重启。
 

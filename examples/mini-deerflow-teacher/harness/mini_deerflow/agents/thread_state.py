@@ -20,3 +20,6 @@ class ThreadState(AgentState):
     thread_data: dict[str, str]
     # 仅保存可恢复的标识，实例归属仍由当前 Provider 与运行身份核对。
     sandbox: dict[str, str]
+    # 覆盖型技能引用；正文不重复塞入此字段，摘要删除消息后引用仍保留。
+    # 权限始终查当前可信目录，不能把 checkpoint 中的描述当作权限声明。
+    skill_context: list[dict[str, str]]

@@ -1,6 +1,6 @@
 skills:
   root: skills/public # 相对 config.yaml；可信操作员目录，修改后重启
-  enabled: [study-notes] # 名称白名单；[] 禁用全部；不支持凭据/工具授权字段
+  enabled: [study-notes] # 名称白名单；[] 禁用全部；技能支持 allowed-tools，尚不支持凭据声明
 
 database:
   backend: sqlite # memory / sqlite / postgres；修改后重启

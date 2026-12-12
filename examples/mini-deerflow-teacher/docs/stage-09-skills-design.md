@@ -1,5 +1,7 @@
 # 第九阶段第一课：Skills 的模块设计与加载链路
 
+本文保留第一课的实现边界；Teacher 当前已继续接入 [第二课工具策略](stage-09-skill-policy.md)，其中 allowed-tools 已支持，凭据授权仍未实现。
+
 第八阶段已经提交。Teacher 已接入第一课：可信 public 技能发现、元数据解析、启用白名单、模型目录提示及 read_file 按需读取正文和资源。后续工具白名单、凭据、slash 激活和技能管理平台尚未实现。
 
 ## Teacher 模块设计与调用流程

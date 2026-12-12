@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+Skills 学习复习：[第九阶段：模块设计、加载流程与工具策略](docs/stage-09-skills-review.md)。覆盖两个中间件、skill_context、摘要协作及关键代码示例。
+
 本阶段完整复习：[第八阶段：持久化设计、事务与状态一致性](docs/stage-08-review-interview.md)。
 
 对话列表、标题、用户消息和回答事件现由数据库保存，前端不再新增浏览器

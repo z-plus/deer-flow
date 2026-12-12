@@ -53,8 +53,11 @@ def _build_middleware(
     )
     if skills_catalog is not None:
         from mini_deerflow.skills.catalog import SkillsMiddleware
+        from mini_deerflow.skills.middleware import SkillToolPolicyMiddleware
 
         middlewares.append(SkillsMiddleware(skills_catalog))
+        # before_model 必须先提取技能证据，再让摘要删除旧工具消息。
+        middlewares.insert(0, SkillToolPolicyMiddleware(skills_catalog))
     return middlewares
 
 

@@ -1,7 +1,7 @@
 """可信操作员技能目录：启动发现，模型按需读；不执行技能中的脚本。
 
 参照 DeerFlow skills/types.py、parser.py、storage/skill_storage.py。
-本课只有 public 技能；不接受尚未实现的工具授权和凭据声明，避免假授权。
+本课只有 public 技能；支持 allowed-tools，不接受尚未实现的凭据声明。
 """
 
 from dataclasses import dataclass
@@ -11,6 +11,7 @@ import re
 
 import yaml
 from langchain.agents.middleware import AgentMiddleware
+from mini_deerflow.skills.tool_policy import parse_allowed_tools
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class Skill:
     description: str
     directory: Path
     enabled: bool
+    allowed_tools: tuple[str, ...] | None = None
 
     @property
     def virtual_path(self):
@@ -55,14 +57,17 @@ class SkillCatalog:
             if not isinstance(description, str) or not description.strip():
                 raise ValueError(f"技能 {name} 缺少 description")
             if any(
-                key in metadata
-                for key in ("allowed-tools", "required-secrets", "secrets-autonomous")
+                key in metadata for key in ("required-secrets", "secrets-autonomous")
             ):
                 raise ValueError(f"技能 {name} 使用了本课尚未实现的授权字段")
             if name in self.skills:
                 raise ValueError(f"技能名称重复：{name}")
             self.skills[name] = Skill(
-                name, description.strip(), directory, name in enabled
+                name,
+                description.strip(),
+                directory,
+                name in enabled,
+                parse_allowed_tools(metadata.get("allowed-tools")),
             )
         if set(enabled) - self.skills.keys():
             raise ValueError("skills.enabled 包含不存在的技能")

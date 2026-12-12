@@ -1,6 +1,7 @@
 ---
 name: study-notes
 description: 将学习内容整理成先讲模块设计、再讲调用流程和重点代码的复习笔记。
+allowed-tools: [read_file, write_file, str_replace]
 ---
 
 # 复习笔记

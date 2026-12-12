@@ -1,5 +1,12 @@
 # Teacher 教学实现
 
+阶段 9 第二课：skills/middleware.py 在成功读取后标记证据，before_model
+核对调用与结果后覆盖合并 skill_context；必须先于摘要提取引用。
+tool_policy.py 按生产规则对显式 allowed-tools 取并集；read_file 始终保留。
+模型请求过滤与实际工具调用拦截必须同步/异步对称；不得仅依赖提示词。
+引用持久化到 ThreadState，权限从可信目录查，不信任模型自报或正文声明。
+后续范围和同批并行调用边界见 docs/stage-09-skill-policy.md。
+
 阶段 9 第一课：skills/catalog.py 提供可信 public 技能元数据与只读读取服务。
 Gateway 启动创建并共享目录；skills 配置需重启，重建图复用目录。
 SkillsMiddleware 仅注入 runtime.context，模型通过现有 read_file 按需读取。
