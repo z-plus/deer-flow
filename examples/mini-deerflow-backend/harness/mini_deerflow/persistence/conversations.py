@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import JSON, DateTime, Integer, String, Text, select, update, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .run_sql import Base, RunRow, utc
+from mini_deerflow.runtime.run_store.run_sql import Base, RunRow, utc
 
 
 class ThreadRow(Base):

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.routers import runs, threads
+from mini_deerflow.skills.catalog import SkillCatalog
 from mini_deerflow.streaming.database import DatabaseStreamBridge
 from mini_deerflow.agents import make_lead_agent
 from mini_deerflow.models import create_chat_model
@@ -55,12 +56,20 @@ async def lifespan(app: FastAPI):
                 **app.state.config.model.model_dump(), app_config=credentials
             )
             tools = [add, multiply, division, *create_filesystem_tools()]
+
+            # 获取技能信息
+            # 元数据只在启动扫描；服务对象经 Middleware 注入每 Run 的 context。
+            app.state.skills_catalog = SkillCatalog(
+                app.state.config.skills.root, app.state.config.skills.enabled
+            )
+
             agent = make_lead_agent(
                 model=app.state.model,
                 tools=tools,
                 checkpointer=app.state.checkpointer,
                 config=app.state.config,
                 workspace_root=sandbox_config.base_dir,
+                skills_catalog=app.state.skills_catalog,
             )
             app.state.agent = ReloadingAgentRuntime(
                 config=app.state.config,
@@ -68,6 +77,7 @@ async def lifespan(app: FastAPI):
                 tools=tools,
                 checkpointer=app.state.checkpointer,
                 agent=agent,
+                skills_catalog=app.state.skills_catalog,
             )
             app.state.stream_bridge = (
                 DatabaseStreamBridge(storage.conversations)

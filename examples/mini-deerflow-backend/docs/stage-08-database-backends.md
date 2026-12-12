@@ -94,7 +94,7 @@ PostgreSQL checkpoint 使用的 psycopg 在 Windows 要求 Selector 事件循环
 
 1. `harness/mini_deerflow/persistence/config.py`：配置字段与校验。
 2. `harness/mini_deerflow/persistence/provider.py`：open_storage 三分支、连接地址转换、启动与关闭顺序。
-3. `harness/mini_deerflow/persistence/run_sql.py`：ORM 表、put/get/update_status。
+3. `../harness/mini_deerflow/runtime/run_store/run_sql.py`：ORM 表、put/get/update_status。
 4. `harness/mini_deerflow/runtime/run_store/`：存储契约与内存实现。
 5. `harness/mini_deerflow/config.py`：加载 YAML、规范化数据库目录。
 6. `app/gateway/app.py`：把同一存储上下文的两个依赖分别交给 Agent 和 Manager。

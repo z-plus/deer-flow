@@ -69,7 +69,7 @@ async def open_storage(config: DatabaseConfig):
 
         from sqlalchemy import event
         from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-        from .run_sql import Base, SqlRunStore
+        from mini_deerflow.runtime.run_store.run_sql import Base, SqlRunStore
 
         # 导入模型后再 create_all，确保会话和事件表也进入同一 metadata。
         from .conversations import ConversationStore

@@ -17,6 +17,7 @@ from mini_deerflow.streaming import MemoryStreamBridge
 from mini_deerflow.tools import add
 from mini_deerflow.tools.filesystem import create_filesystem_tools
 from mini_deerflow.config import load_config
+from mini_deerflow.skills.catalog import SkillCatalog
 from mini_deerflow.sandbox.sandbox_provider import (
     get_sandbox_provider,
     shutdown_sandbox_provider,
@@ -48,12 +49,17 @@ async def lifespan(app: FastAPI):
             app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
             app.state.model = create_chat_model(**app.state.config.model.model_dump())
             tools = [add, *create_filesystem_tools()]
+            # 元数据只在启动扫描；服务对象经 Middleware 注入每 Run 的 context。
+            app.state.skills_catalog = SkillCatalog(
+                app.state.config.skills.root, app.state.config.skills.enabled
+            )
             agent = make_lead_agent(
                 model=app.state.model,
                 tools=tools,
                 checkpointer=app.state.checkpointer,
                 config=app.state.config,
                 workspace_root=sandbox_config.base_dir,
+                skills_catalog=app.state.skills_catalog,
             )
             app.state.agent = ReloadingAgentRuntime(
                 config=app.state.config,
@@ -61,6 +67,7 @@ async def lifespan(app: FastAPI):
                 tools=tools,
                 checkpointer=app.state.checkpointer,
                 agent=agent,
+                skills_catalog=app.state.skills_catalog,
             )
             app.state.stream_bridge = (
                 DatabaseStreamBridge(storage.conversations)

@@ -71,7 +71,7 @@ class SqlRunStore(RunStore):
 
     async def create_run(self, snapshot: RunSnapshot, *, message: str) -> None:
         from sqlalchemy import text
-        from .conversations import ThreadRow, TurnRow
+        from mini_deerflow.persistence.conversations import ThreadRow, TurnRow
 
         async with self._sessions.begin() as session:
             if self._insert is sqlite_insert:

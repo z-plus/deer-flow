@@ -19,6 +19,7 @@ def create_guard_middlewares(
     summary_model=None,
     summary_trigger_tokens=None,
     workspace_root=None,
+    skills_catalog=None,
 ):
     """先处理工具异常，再检测重复调用；每个 Agent 独立创建实例。"""
 
@@ -51,4 +52,9 @@ def create_guard_middlewares(
         middlewares.insert(1, SandboxMiddleware())
     if summary_model is not None:
         middlewares.append(SummarizationMiddleware(summary_model, **summary))
+
+    if skills_catalog is not None:
+        from mini_deerflow.skills.catalog import SkillsMiddleware
+
+        middlewares.append(SkillsMiddleware(skills_catalog))
     return middlewares

@@ -27,6 +27,7 @@ def _build_middleware(
     summary_trigger_tokens=None,
     loop_warn_threshold=None,
     loop_hard_limit=None,
+    skills_catalog=None,
 ):
     """与作业一样从模型依赖组装中间件，目录根由 Gateway 启动配置注入。"""
     # 延迟导入：中间件会使用 agents.thread_state，包初始化时不能反向
@@ -41,7 +42,7 @@ def _build_middleware(
         from dataclasses import replace
 
         get_sandbox_provider(replace(config.sandbox_config(), base_dir=workspace_root))
-    return create_guard_middlewares(
+    middlewares = create_guard_middlewares(
         config=config,
         summary_model=model,
         summary_trigger_tokens=summary_trigger_tokens,
@@ -50,6 +51,11 @@ def _build_middleware(
         # 阶段 7：可选存储根；没有配置时保持早期课程行为。
         workspace_root=workspace_root,
     )
+    if skills_catalog is not None:
+        from mini_deerflow.skills.catalog import SkillsMiddleware
+
+        middlewares.append(SkillsMiddleware(skills_catalog))
+    return middlewares
 
 
 def make_lead_agent(
@@ -62,6 +68,7 @@ def make_lead_agent(
     loop_hard_limit: int | None = None,
     summary_trigger_tokens: int | None = None,
     workspace_root=None,
+    skills_catalog=None,
 ):
     """正式 Agent 唯一工厂，与作业统一在 agent.py。
 
@@ -70,15 +77,22 @@ def make_lead_agent(
     before_agent，而不是导入模块或创建 Agent 时。
     """
     config = config if config is not None else load_config()
+    # Gateway 传入启动目录快照；独立调用也必须完成发现与启用校验。
+    if skills_catalog is None:
+        from mini_deerflow.skills.catalog import SkillCatalog
+
+        skills_catalog = SkillCatalog(config.skills.root, config.skills.enabled)
     return create_agent(
         model=model,
         tools=list(tools),
-        system_prompt="你是一个人工智能助手，帮助用户准确地完成任务。文件工具使用 /mnt/user-data/workspace、/mnt/user-data/uploads、/mnt/user-data/outputs 虚拟路径。编辑已有文件前先 read_file；写后再编辑需要重读。host bash 默认关闭；操作员显式开启后才可用。路径拒绝后不得改用命令绕过。bash 使用当前 workspace 为工作目录，使用相对路径或上述虚拟路径；Windows 为 PowerShell。不要启动后台服务。",
+        system_prompt="你是一个人工智能助手，帮助用户准确地完成任务。文件工具使用 /mnt/user-data/workspace、/mnt/user-data/uploads、/mnt/user-data/outputs 虚拟路径。编辑已有文件前先 read_file；写后再编辑需要重读。host bash 默认关闭；操作员显式开启后才可用。路径拒绝后不得改用命令绕过。bash 使用当前 workspace 为工作目录，使用相对路径或上述虚拟路径；Windows 为 PowerShell。不要启动后台服务。"
+        + skills_catalog.prompt(),
         state_schema=ThreadState,
         context_schema=RequestContext,
         checkpointer=checkpointer,
         middleware=_build_middleware(
             model,
+            skills_catalog=skills_catalog,
             config=config,
             workspace_root=workspace_root,
             summary_trigger_tokens=summary_trigger_tokens,

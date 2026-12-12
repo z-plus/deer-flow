@@ -75,7 +75,7 @@ database.backend 必须为 sqlite 或 postgres 才能使用数据库对话界面
 ## 七、代码阅读
 
 - `harness/mini_deerflow/persistence/conversations.py`：目录、用户输入和事件模型，以及导入/查询/追加事务。
-- `harness/mini_deerflow/persistence/run_sql.py`：create_run 原子登记会话轮次与 Run。
+- `../harness/mini_deerflow/runtime/run_store/run_sql.py`：create_run 原子登记会话轮次与 Run。
 - `harness/mini_deerflow/streaming/database.py`：数据库事件到 SSE 的订阅桥。
 - `app/routers/threads.py`：对话接口；路由不直接操作 ORM Session。
 - `app/gateway/app.py`：注入 ConversationStore，数据库模式选择 DatabaseStreamBridge。

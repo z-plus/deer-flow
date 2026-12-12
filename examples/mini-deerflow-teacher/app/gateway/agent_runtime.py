@@ -11,7 +11,10 @@ logger = logging.getLogger(__name__)
 
 
 class ReloadingAgentRuntime:
-    def __init__(self, *, config, model, tools, checkpointer, agent):
+    def __init__(
+        self, *, config, model, tools, checkpointer, agent, skills_catalog=None
+    ):
+        self._skills_catalog = skills_catalog
         self._startup = config.model_copy(deep=True)
         self._config = config.model_copy(deep=True)
         self._model = model
@@ -27,24 +30,27 @@ class ReloadingAgentRuntime:
         with self._lock:
             config = load_config()
             restart = (
+                config.skills.model_dump(),
                 config.database.model_dump(),
                 config.sandbox.model_dump(),
                 config.model.model_dump(),
             )
             expected = (
+                self._startup.skills.model_dump(),
                 self._startup.database.model_dump(),
                 self._startup.sandbox.model_dump(),
                 self._startup.model.model_dump(),
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "database/model/sandbox 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox/skills 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录、host bash 开关和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
                 update={
+                    "skills": self._startup.skills,
                     "database": self._startup.database,
                     "sandbox": self._startup.sandbox,
                     "model": self._startup.model,
@@ -58,6 +64,7 @@ class ReloadingAgentRuntime:
                     checkpointer=self._checkpointer,
                     config=config,
                     workspace_root=config.sandbox_config().base_dir,
+                    skills_catalog=self._skills_catalog,
                 )
                 # 构造成功才提交；其他已开始的 Run 持有旧图，不受替换影响。
                 self._agent, self._config = agent, config

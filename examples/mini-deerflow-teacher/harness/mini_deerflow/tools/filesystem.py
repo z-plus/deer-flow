@@ -43,7 +43,6 @@ def read_file(
     end_line: int | None = None,
 ) -> str:
     """读取 UTF-8 文件；使用 /mnt/user-data/workspace 等虚拟路径。行号从 1 开始且包含末行。"""
-    sandbox = sandbox_from_runtime(runtime)
     if (
         start_line is not None
         and start_line < 1
@@ -51,6 +50,23 @@ def read_file(
         and end_line < (start_line or 1)
     ):
         raise ValueError("行范围不合法")
+    # 技能是操作员维护的只读资源，不属于用户可写 workspace。
+    # 本课由目录服务读取；未来 RemoteSandbox 需增加技能投影，不能传宿主路径。
+    # 这个分支只存在于 read_file；写工具仍由 Sandbox 拒绝 /mnt/skills。
+    if path == "/mnt/skills" or path.startswith("/mnt/skills/"):
+        catalog = runtime.context.get("_skills_catalog")
+        if catalog is None:
+            raise PermissionError("技能目录未初始化")
+        content = catalog.read(path)
+        selected = (
+            "\n".join(content.splitlines()[(start_line or 1) - 1 : end_line])
+            if start_line is not None or end_line is not None
+            else content
+        )
+        return selected[:50000] + (
+            "\n[内容截断；请分段读取]" if len(selected) > 50000 else ""
+        )
+    sandbox = sandbox_from_runtime(runtime)
     with sandbox.file_lock:
         content = sandbox.read_file(path)
         selected = (

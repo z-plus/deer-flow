@@ -66,7 +66,14 @@ class SandboxSettings(Settings):
     allow_host_bash: bool = False
 
 
+class SkillsConfig(Settings):
+    # 可信操作员维护的 public 技能；默认演示目录与 cwd 无关。
+    root: str = str(Path(__file__).resolve().parents[2] / "skills" / "public")
+    enabled: list[str] = Field(default_factory=lambda: ["study-notes"])
+
+
 class AppConfig(Settings):
+    skills: SkillsConfig = Field(default_factory=SkillsConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
@@ -122,6 +129,9 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         if not isinstance(raw, dict):
             raise ValueError("config.yaml 顶层必须是对象")
         config = AppConfig.model_validate(raw)
+        config.skills.root = str(
+            (source.parent / Path(config.skills.root).expanduser()).resolve()
+        )
         root = Path(config.sandbox.base_dir).expanduser()
         config.sandbox.base_dir = str((source.parent / root).resolve())
         db_root = (

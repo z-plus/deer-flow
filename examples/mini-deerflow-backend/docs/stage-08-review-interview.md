@@ -56,7 +56,7 @@ Gateway 负责创建和注入依赖，Manager 负责调度，Store 负责数据�
 | `harness/mini_deerflow/runtime/run_schemas.py` | Run 数据契约 | RunSnapshot、RunStatus |
 | `harness/mini_deerflow/runtime/run_store/base.py` | 元数据存储接口 | put/get/update_status/create_run |
 | `harness/mini_deerflow/runtime/run_store/memory.py` | 内存实现 | 副本隔离与锁 |
-| `harness/mini_deerflow/persistence/run_sql.py` | SQL RunStore | 短 Session、原子登记 |
+| `../harness/mini_deerflow/runtime/run_store/run_sql.py` | SQL RunStore | 短 Session、原子登记 |
 | `harness/mini_deerflow/persistence/conversations.py` | 对话目录、输入和事件 | import_legacy、append_event、detail/history |
 | `harness/mini_deerflow/streaming/database.py` | 持久化事件到 SSE 的桥 | publish、subscribe、游标 |
 | `harness/mini_deerflow/runtime/runs.py` | 执行生命周期 | create_run、_execute、cancel_run、_finalizing |

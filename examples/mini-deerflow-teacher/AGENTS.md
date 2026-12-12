@@ -1,5 +1,11 @@
 # Teacher 教学实现
 
+阶段 9 第一课：skills/catalog.py 提供可信 public 技能元数据与只读读取服务。
+Gateway 启动创建并共享目录；skills 配置需重启，重建图复用目录。
+SkillsMiddleware 仅注入 runtime.context，模型通过现有 read_file 按需读取。
+不得把 enabled 当完整工具授权；本课拒绝尚未实现的授权字段。
+本机读取与生产 Sandbox 投影的差异见 docs/stage-09-skills-design.md。
+
 数据库对话接口、会话轮次登记和 DatabaseStreamBridge 与作业同步，见
 docs/stage-08-conversations.md。展示历史与 checkpoint 分开，不能让摘要
 删除已保存的对话事件；数据库事件不走内存延迟淘汰。旧记录迁移需幂等。

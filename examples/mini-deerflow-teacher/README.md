@@ -1,5 +1,8 @@
 # Mini DeerFlow Teacher
 
+第八阶段已提交。第九阶段先读 [Skills 模块设计与加载链路](docs/stage-09-skills-design.md)，
+从 Skill/Tool 区别、元数据目录和渐进加载开始；Teacher 已接入可信 public 技能的发现、启用校验、目录提示及 read_file 按需读取。配置见 config.example.yaml 的 skills 段，修改后重启。
+
 已同步 [数据库会话目录与事件存储](docs/stage-08-conversations.md)，对应作业
 Vue 调试台迁出浏览器存储的完整服务端链路。
 

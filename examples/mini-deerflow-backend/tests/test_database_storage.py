@@ -199,7 +199,7 @@ def test_database_configuration_and_credential_reference(monkeypatch):
 def test_postgres_sql_compiles_without_server():
     from sqlalchemy.dialects import postgresql
     from sqlalchemy.dialects.postgresql import insert
-    from mini_deerflow.persistence.run_sql import RunRow
+    from mini_deerflow.runtime.run_store.run_sql import RunRow
 
     statement = (
         insert(RunRow)
