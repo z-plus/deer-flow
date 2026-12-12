@@ -30,12 +30,14 @@ class ReloadingAgentRuntime:
         with self._lock:
             config = load_config()
             restart = (
+                config.subagents.model_dump(),
                 config.skills.model_dump(),
                 config.database.model_dump(),
                 config.sandbox.model_dump(),
                 config.model.model_dump(),
             )
             expected = (
+                self._startup.subagents.model_dump(),
                 self._startup.skills.model_dump(),
                 self._startup.database.model_dump(),
                 self._startup.sandbox.model_dump(),
@@ -43,13 +45,14 @@ class ReloadingAgentRuntime:
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "database/model/sandbox/skills 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox/skills/subagents 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录、host bash 开关和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
                 update={
+                    "subagents": self._startup.subagents,
                     "skills": self._startup.skills,
                     "database": self._startup.database,
                     "sandbox": self._startup.sandbox,

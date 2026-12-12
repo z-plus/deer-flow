@@ -1,3 +1,10 @@
+subagents:
+  enabled: true # 注册 task；本课启动快照，修改后重启
+  timeout_seconds: 120.0 # 包含等待执行容量；超时后等待清理
+  max_turns: 12 # 子模型响应轮数，独立于循环检测与图 recursion_limit
+  max_concurrent: 2 # 隔离循环内同时执行的子任务
+  max_total_per_run: 4 # 同一主 Run 的总委派上限
+
 skills:
   root: skills/public # 相对 config.yaml；可信操作员目录，修改后重启
   enabled: [study-notes] # 名称白名单；[] 禁用全部；技能支持 allowed-tools，尚不支持凭据声明

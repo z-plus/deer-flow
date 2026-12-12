@@ -19,6 +19,8 @@ from mini_deerflow.sandbox.sandbox_provider import (
     shutdown_sandbox_provider,
 )
 from mini_deerflow.streaming import MemoryStreamBridge
+from mini_deerflow.subagents.runtime import SubagentRuntime
+from mini_deerflow.subagents.task_tool import create_task_tool
 from mini_deerflow.tools import add, multiply, division
 from dotenv import load_dotenv
 
@@ -45,6 +47,7 @@ async def lifespan(app: FastAPI):
         app.state.run_manager = None
         app.state.stream_bridge = None
         app.state.sandbox_provider = None
+        app.state.subagent_runtime = None
         try:
             sandbox_config = app.state.config.sandbox_config()
             app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
@@ -62,6 +65,27 @@ async def lifespan(app: FastAPI):
             app.state.skills_catalog = SkillCatalog(
                 app.state.config.skills.root, app.state.config.skills.enabled
             )
+
+            # 是否开启子agent
+            if app.state.config.subagents.enabled:
+                app.state.subagent_runtime = SubagentRuntime(
+                    app.state.config.subagents.max_concurrent
+                )
+                # 先启动隔离循环再注册工具；启动失败不能暴露半可用服务。
+                await app.state.subagent_runtime.start()
+                child_tools = list(tools)
+                tools.append(
+                    create_task_tool(
+                        service=app.state.subagent_runtime,
+                        config=app.state.config,
+                        tools=child_tools,
+                        catalog=app.state.skills_catalog,
+                        model_factory=lambda: create_chat_model(
+                            **app.state.config.model.model_dump(),
+                            app_config=credentials,
+                        ),
+                    )
+                )
 
             agent = make_lead_agent(
                 model=app.state.model,
@@ -98,8 +122,14 @@ async def lifespan(app: FastAPI):
                     await drain_close(app.state.run_manager.aclose())
             finally:
                 try:
-                    if app.state.sandbox_provider is not None:
-                        shutdown_sandbox_provider()
+                    try:
+                        # 主 Run 排空后，再兜底停止子执行；所有子租约释放后
+                        # 才能关闭 Provider，避免子线程仍持有已关闭的资源。
+                        if app.state.subagent_runtime is not None:
+                            await app.state.subagent_runtime.stop()
+                    finally:
+                        if app.state.sandbox_provider is not None:
+                            shutdown_sandbox_provider()
                 finally:
                     if app.state.stream_bridge is not None:
                         await app.state.stream_bridge.close()

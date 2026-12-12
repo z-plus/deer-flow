@@ -72,7 +72,17 @@ class SkillsConfig(Settings):
     enabled: list[str] = Field(default_factory=lambda: ["study-notes"])
 
 
+class SubagentsConfig(Settings):
+    # 服务端普通委派策略；业务轮数由 after_model 计数，绝不冒充图 superstep。
+    enabled: bool = True
+    timeout_seconds: float = Field(default=120.0, gt=0)
+    max_turns: int = Field(default=12, ge=1)
+    max_concurrent: int = Field(default=2, ge=1, le=8)
+    max_total_per_run: int = Field(default=4, ge=1)
+
+
 class AppConfig(Settings):
+    subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)

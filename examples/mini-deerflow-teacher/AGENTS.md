@@ -1,5 +1,13 @@
 # Teacher 教学实现
 
+阶段 10：subagents/ 提供普通 task 闭环。Gateway lifespan 显式 start/stop
+隔离循环服务，Run 排空后停止子执行，再关闭 Provider 与存储。
+子图使用 create_agent、checkpointer=False，不传父租约/预算/全部消息。
+服务端执行 UUID 与外部 tool_call_id 分开；完成通知必须晚于资源清理。
+父取消不得仅取消跨线程 Future，要发送实际取消并排空；禁止递归 task。
+subagents 及子工具配置为启动快照。子用量单独回传，未合并父预算。
+本课范围与生产差异见 docs/stage-10-subagents-execution.md。
+
 阶段 9 第二课：skills/middleware.py 在成功读取后标记证据，before_model
 核对调用与结果后覆盖合并 skill_context；必须先于摘要提取引用。
 tool_policy.py 按生产规则对显式 allowed-tools 取并集；read_file 始终保留。
