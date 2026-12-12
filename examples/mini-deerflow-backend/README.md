@@ -6,6 +6,14 @@
 
 本阶段复习与面试：[工作目录、Sandbox、工具与动态配置](docs/stage-07-review-interview.md)。
 
+阶段 01～05 复习文档按“模块设计 → 调用流程 → 实现重点 → 面试追问”组织：
+
+- [01：最小工具调用 Agent](docs/stage-01-review-interview.md)
+- [02：create_agent 与状态设计](docs/stage-02-review-interview.md)
+- [03：Thread 与 Checkpoint](docs/stage-03-review-interview.md)
+- [04：Gateway 与异步 Run](docs/stage-04-review-interview.md)
+- [05：SSE、事件桥与取消](docs/stage-05-review-interview.md)
+
 已同步 [统一配置、缓存与按 Run 动态加载](docs/configuration.md)：
 `config.yaml` 集中配置中间件与模型名称，配置未变时复用解析缓存，
 中间件变更在下一次 Run 生效。model/sandbox 变更需重启。
