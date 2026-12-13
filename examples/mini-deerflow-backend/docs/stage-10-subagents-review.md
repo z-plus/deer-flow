@@ -1,5 +1,7 @@
 # 第十阶段复习：Subagent 设计、执行链路与资源生命周期
 
+后续进度：Gateway 已完成 [AsyncExitStack 重构](stage-10-exit-stack-review.md)。本文第十节保留当时的设计讨论，当前源码以新讲义为准。
+
 本文对应当前作业中的普通 general-purpose 委派实现，覆盖模块设计、真实调用流程、关键异步 API、取消与资源关闭。最后记录 AsyncExitStack 的后续改造方案，明确区分已经完成和计划中的能力。
 
 ## 一、模块设计思路

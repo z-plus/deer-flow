@@ -1,5 +1,14 @@
 # Teacher 教学实现
 
+阶段 10 第二课：Gateway lifespan 使用 AsyncExitStack 组织依赖；登记顺序
+为存储、事件桥、Provider、子运行时、Manager，退出顺序相反。
+各资源初始化和登记封装为 app.py 的 _init_* 方法，lifespan 只编排调用；
+所有方法接收同一退出栈，不能在局部方法返回时提前关闭服务资源。
+异步关闭回调经 _close_resource 在退出时创建协程并 drain_close 排空。
+SubagentRuntime 先登记幂等 stop 再 await start，覆盖部分启动失败。
+不要把 stack 当取消保护；各组件 finally 与内部排空语义仍然保留。
+对应讲义 docs/stage-10-exit-stack.md，作业代码不自动同步。
+
 阶段 10：subagents/ 提供普通 task 闭环。Gateway lifespan 显式 start/stop
 隔离循环服务，Run 排空后停止子执行，再关闭 Provider 与存储。
 子图使用 create_agent、checkpointer=False，不传父租约/预算/全部消息。

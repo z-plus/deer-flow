@@ -1,5 +1,7 @@
 # 第十阶段参考实现：普通 Subagent 委派闭环
 
+Gateway 资源组织已在 [第二课](stage-10-exit-stack.md) 改用 AsyncExitStack；下文子任务执行与关闭依赖保持不变。
+
 ## 一、模块设计
 
 本课接通普通 task 委派：主 Agent 提出有明确边界的任务，子 Agent 使用独立消息与运行 context 执行，主 Agent 取得结构化结果继续汇总。子执行仍通过 LangChain create_agent 运行，不手写模型与工具循环。

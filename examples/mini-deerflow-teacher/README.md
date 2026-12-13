@@ -1,5 +1,7 @@
 # Mini DeerFlow Teacher
 
+第十阶段第二课已接入 [AsyncExitStack 资源生命周期](docs/stage-10-exit-stack.md)：集中登记退出顺序，覆盖部分启动失败、关闭错误和取消排空。子任务执行逻辑保持不变。
+
 第十阶段已接入 [Subagent 普通委派执行闭环](docs/stage-10-subagents-execution.md)：task、独立子图与循环、结果回传、预算边界以及超时取消清理。先读 [模块设计](docs/stage-10-subagents-design.md)，再按执行讲义阅读源码。父子用量合并和前端进度卡片留待后续。
 
 第九阶段第二课已接入 [技能加载上下文与工具权限](docs/stage-09-skill-policy.md)：成功加载后保存引用，按 allowed-tools 过滤模型清单并拦截实际工具调用，摘要及 checkpoint 恢复后仍保留策略。

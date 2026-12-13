@@ -1,7 +1,8 @@
 """Mini DeerFlow Gateway 的启动、生命周期与路由组装。"""
 
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, AsyncExitStack
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -29,110 +30,135 @@ from mini_deerflow.tools.filesystem import create_filesystem_tools
 load_dotenv(override=True)
 
 
+async def _close_resource(close):
+    """退出时才创建关闭协程，先排空，再传播外层取消。
+
+    AsyncExitStack 只负责调用顺序，不会让 close 自动具有取消保护。
+    close 是绑定方法，不是提前创建的 close() 协程，避免启动失败时
+    遗留一个未 await 的协程对象。同步关闭使用 stack.callback 登记。
+    """
+    await drain_close(close())
+
+
+async def _init_storage(app: FastAPI, stack: AsyncExitStack):
+    """进入存储上下文并登记最后退出；只在初始化完成后公开共享依赖。"""
+    storage = await stack.enter_async_context(open_storage(app.state.config.database))
+    app.state.checkpointer = storage.checkpointer
+    app.state.run_store = storage.run_store
+    app.state.conversation_store = storage.conversations
+
+
+def _init_stream_bridge(app: FastAPI, stack: AsyncExitStack):
+    """登记事件桥：Manager 收尾仍要发布事件，桥关闭时数据库仍需可用。"""
+    app.state.stream_bridge = (
+        DatabaseStreamBridge(app.state.conversation_store)
+        if app.state.conversation_store is not None
+        else MemoryStreamBridge()
+    )
+    stack.push_async_callback(_close_resource, app.state.stream_bridge.close)
+
+
+def _init_sandbox(app: FastAPI, stack: AsyncExitStack):
+    """获取 Provider 后立即接管关闭责任；实际同步关闭晚于所有执行排空。"""
+    app.state.sandbox_provider = get_sandbox_provider(app.state.config.sandbox_config())
+    stack.callback(shutdown_sandbox_provider)
+
+
+def _init_agent_dependencies(app: FastAPI):
+    """创建模型、基础工具与技能目录；返回基础工具供父子 Agent 组装使用。"""
+    credentials = {
+        "api_key": os.getenv("API_KEY"),
+        "base_url": os.getenv("BASE_URL"),
+    }
+    app.state.model = create_chat_model(
+        **app.state.config.model.model_dump(), app_config=credentials
+    )
+    app.state.skills_catalog = SkillCatalog(
+        app.state.config.skills.root, app.state.config.skills.enabled
+    )
+    return [add, multiply, division, *create_filesystem_tools()]
+
+
+async def _init_subagents(app: FastAPI, stack: AsyncExitStack, tools):
+    """启动可选子运行时并登记退出，返回供主 Agent 使用的工具清单。"""
+    # 不原地修改调用方的基础工具列表，子图始终只接收基础工具。
+    lead_tools = list(tools)
+    if not app.state.config.subagents.enabled:
+        return lead_tools
+    app.state.subagent_runtime = SubagentRuntime(
+        app.state.config.subagents.max_concurrent
+    )
+    # 部分启动失败也由栈接管；stop 幂等，可与 start 的局部清理安全配合。
+    stack.push_async_callback(_close_resource, app.state.subagent_runtime.stop)
+    await app.state.subagent_runtime.start()
+    credentials = {
+        "api_key": os.getenv("API_KEY"),
+        "base_url": os.getenv("BASE_URL"),
+    }
+    lead_tools.append(
+        create_task_tool(
+            service=app.state.subagent_runtime,
+            config=app.state.config,
+            tools=list(tools),
+            catalog=app.state.skills_catalog,
+            model_factory=lambda: create_chat_model(
+                **app.state.config.model.model_dump(), app_config=credentials
+            ),
+        )
+    )
+    return lead_tools
+
+
+def _init_agent_runtime(app: FastAPI, tools):
+    """组装初始图与每 Run 选图包装器；不在这里启动任务。"""
+    agent = make_lead_agent(
+        model=app.state.model,
+        tools=tools,
+        checkpointer=app.state.checkpointer,
+        config=app.state.config,
+        workspace_root=app.state.config.sandbox_config().base_dir,
+        skills_catalog=app.state.skills_catalog,
+    )
+    app.state.agent = ReloadingAgentRuntime(
+        config=app.state.config,
+        model=app.state.model,
+        tools=tools,
+        checkpointer=app.state.checkpointer,
+        agent=agent,
+        skills_catalog=app.state.skills_catalog,
+    )
+
+
+def _init_run_manager(app: FastAPI, stack: AsyncExitStack):
+    """最后登记 Manager，使主 Run、checkpoint 和终态写入最先排空。"""
+    app.state.run_manager = RunManager(
+        app.state.agent,
+        app.state.stream_bridge,
+        store=app.state.run_store,
+    )
+    stack.push_async_callback(_close_resource, app.state.run_manager.aclose)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """按照 DeerFlow 的方式初始化并清理 Gateway 运行时。
-
-    所有需要跨请求共享的对象都在启动时创建一次，并保存到 app.state。
-    路由通过 Request 获取这些对象，而不是自行创建或持有全局副本。
-    """
-    load_dotenv(override=True)
-    # 统一数据库配置在启动时读取。底层连接在整个 Gateway 生命周期共享，
-    # 运行中的 Run 不会因为 YAML 热更新突然切换数据库。
+    """只编排依赖顺序；各初始化方法负责 app.state 赋值及退出责任登记。"""
+    # .env 只承载凭据引用，策略仍来自 YAML。已有服务环境变量优先。
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     app.state.config = load_config()
-    async with open_storage(app.state.config.database) as storage:
-        app.state.checkpointer = storage.checkpointer
-        app.state.run_store = storage.run_store
-        app.state.conversation_store = storage.conversations
-        app.state.run_manager = None
-        app.state.stream_bridge = None
-        app.state.sandbox_provider = None
-        app.state.subagent_runtime = None
-        try:
-            sandbox_config = app.state.config.sandbox_config()
-            app.state.sandbox_provider = get_sandbox_provider(sandbox_config)
-            credentials = {
-                "api_key": os.getenv("API_KEY"),
-                "base_url": os.getenv("BASE_URL"),
-            }
-            app.state.model = create_chat_model(
-                **app.state.config.model.model_dump(), app_config=credentials
-            )
-            tools = [add, multiply, division, *create_filesystem_tools()]
-
-            # 获取技能信息
-            # 元数据只在启动扫描；服务对象经 Middleware 注入每 Run 的 context。
-            app.state.skills_catalog = SkillCatalog(
-                app.state.config.skills.root, app.state.config.skills.enabled
-            )
-
-            # 是否开启子agent
-            if app.state.config.subagents.enabled:
-                app.state.subagent_runtime = SubagentRuntime(
-                    app.state.config.subagents.max_concurrent
-                )
-                # 先启动隔离循环再注册工具；启动失败不能暴露半可用服务。
-                await app.state.subagent_runtime.start()
-                child_tools = list(tools)
-                tools.append(
-                    create_task_tool(
-                        service=app.state.subagent_runtime,
-                        config=app.state.config,
-                        tools=child_tools,
-                        catalog=app.state.skills_catalog,
-                        model_factory=lambda: create_chat_model(
-                            **app.state.config.model.model_dump(),
-                            app_config=credentials,
-                        ),
-                    )
-                )
-
-            agent = make_lead_agent(
-                model=app.state.model,
-                tools=tools,
-                checkpointer=app.state.checkpointer,
-                config=app.state.config,
-                workspace_root=sandbox_config.base_dir,
-                skills_catalog=app.state.skills_catalog,
-            )
-            app.state.agent = ReloadingAgentRuntime(
-                config=app.state.config,
-                model=app.state.model,
-                tools=tools,
-                checkpointer=app.state.checkpointer,
-                agent=agent,
-                skills_catalog=app.state.skills_catalog,
-            )
-            app.state.stream_bridge = (
-                DatabaseStreamBridge(storage.conversations)
-                if storage.conversations is not None
-                else MemoryStreamBridge()
-            )
-            app.state.run_manager = RunManager(
-                app.state.agent,
-                app.state.stream_bridge,
-                store=app.state.run_store,
-            )
-            yield
-        finally:
-            # 必须先等待所有 Run 收尾，让最终状态与 checkpoint 写入完成。
-            # 之后才退出外层 open_storage，关闭 saver 连接/池与 ORM 引擎。
-            try:
-                if app.state.run_manager is not None:
-                    await drain_close(app.state.run_manager.aclose())
-            finally:
-                try:
-                    try:
-                        # 主 Run 排空后，再兜底停止子执行；所有子租约释放后
-                        # 才能关闭 Provider，避免子线程仍持有已关闭的资源。
-                        if app.state.subagent_runtime is not None:
-                            await app.state.subagent_runtime.stop()
-                    finally:
-                        if app.state.sandbox_provider is not None:
-                            shutdown_sandbox_provider()
-                finally:
-                    if app.state.stream_bridge is not None:
-                        await app.state.stream_bridge.close()
+    app.state.run_manager = None
+    app.state.stream_bridge = None
+    app.state.sandbox_provider = None
+    app.state.subagent_runtime = None
+    # 初始化顺序仍决定后进先出的退出顺序，不能因为封装就随意调换调用。
+    async with AsyncExitStack() as stack:
+        await _init_storage(app, stack)
+        _init_stream_bridge(app, stack)
+        _init_sandbox(app, stack)
+        tools = _init_agent_dependencies(app)
+        tools = await _init_subagents(app, stack, tools)
+        _init_agent_runtime(app, tools)
+        _init_run_manager(app, stack)
+        yield
 
 
 def create_app() -> FastAPI:
