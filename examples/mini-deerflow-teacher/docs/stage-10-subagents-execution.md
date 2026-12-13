@@ -2,6 +2,8 @@
 
 Gateway 资源组织已在 [第二课](stage-10-exit-stack.md) 改用 AsyncExitStack；下文子任务执行与关闭依赖保持不变。
 
+用量进度：第三课已接通 [父子用量归因与预算回填](stage-10-subagent-usage.md)，下文关于“尚未合并用量”的描述是第一课历史边界，以第三课为准。
+
 ## 一、模块设计
 
 本课接通普通 task 委派：主 Agent 提出有明确边界的任务，子 Agent 使用独立消息与运行 context 执行，主 Agent 取得结构化结果继续汇总。子执行仍通过 LangChain create_agent 运行，不手写模型与工具循环。

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+父子用量复习：[第十阶段第三课：Token 归因与差额预算](docs/stage-10-subagent-usage-review.md)。包含多子任务合并、消息去重及取消收尾补计。
+
 生命周期复习：[第十阶段第二课：AsyncExitStack 与取消排空](docs/stage-10-exit-stack-review.md)。资源初始化已拆分为独立方法，lifespan 负责顺序编排。
 
 Subagent 复习：[第十阶段：设计、执行链路与资源生命周期](docs/stage-10-subagents-review.md)。覆盖四个模块、异步 API、轮次限制、取消排空及 AsyncExitStack 后续改造思路。

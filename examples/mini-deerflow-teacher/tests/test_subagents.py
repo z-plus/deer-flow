@@ -226,7 +226,7 @@ def test_unknown_role_and_total_limit():
         result = SubagentResult(external_task_id="id")
         result.finish(SubagentStatus.COMPLETED)
         done.set_result(result)
-        return SimpleNamespace(done=done)
+        return SimpleNamespace(done=done, result=result)
 
     service = SimpleNamespace(submit=submitted)
     task = create_task_tool(

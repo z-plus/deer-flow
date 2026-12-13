@@ -3,6 +3,7 @@ from mini_deerflow.config import load_config
 from mini_deerflow.middleware.llm_error_handling import LLMErrorHandlingMiddleware
 from mini_deerflow.middleware.loop_detection import LoopDetectionMiddleware
 from mini_deerflow.middleware.sandbox_audit import SandboxAuditMiddleware
+from mini_deerflow.middleware.subagent_usage import CompletedSubagentUsageMiddleware
 from mini_deerflow.middleware.summarization import SummarizationMiddleware
 from mini_deerflow.middleware.token_budget import TokenBudgetMiddleware
 from mini_deerflow.middleware.tool_error_handling import ToolErrorHandlingMiddleware
@@ -43,6 +44,9 @@ def create_guard_middlewares(
         SandboxAuditMiddleware(),
         ToolErrorHandlingMiddleware(),
         TokenBudgetMiddleware(**config.token_budget.model_dump()),
+        # after_model 按列表逆序执行：回填先执行，再由预算扫描消息差额。
+        # 若移到 TokenBudget 前面，主预算会晚一轮才看到子消费。
+        CompletedSubagentUsageMiddleware(),
         LoopDetectionMiddleware(**loop),
     ]
     # 阶段 7 增量，根目录由 Gateway 注入，不配置时沿用阶段 6 行为。

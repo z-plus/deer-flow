@@ -2,22 +2,32 @@
 
 历史消息先登记为已见，只累计本次新增用量。按消息 ID 记录差额，避免重复
 累计，并允许同一消息后补用量。教学版每 Run 共享一个字典 context；未实现
-生产的跨图续跑、Subagent 用量回填及并发保护。缺失 usage 不估算为真实消费。
+生产的跨图续跑和完整并发预算协调。子消费由独立中间件先回填，本模块
+仍只按消息差额累计；缺失 usage 不估算为真实消费。
 """
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, HumanMessage
+from mini_deerflow.subagents.usage import SOURCES_KEY
 
 # 将内部状态放在独立键中，避免与业务 context 的 thread_id 等字段冲突。
 _KEY = "_token_budget"
 # 不同模型适配器可能把工具调用保存在正文块中；停止时也要清理这些入口。
-_BLOCKS = {"tool_use", "function_call", "custom_tool_call", "tool_call", "tool_call_chunk"}
+_BLOCKS = {
+    "tool_use",
+    "function_call",
+    "custom_tool_call",
+    "tool_call",
+    "tool_call_chunk",
+}
 
 
 class TokenBudgetMiddleware(AgentMiddleware):
     """模型响应后累计预算，延迟警告，超限清除工具调用并安全结束。"""
 
-    def __init__(self, *, max_tokens=100000, warn_threshold=0.8, hard_stop_threshold=1.0):
+    def __init__(
+        self, *, max_tokens=100000, warn_threshold=0.8, hard_stop_threshold=1.0
+    ):
         """max_tokens 是累计输入加输出预算，两个 threshold 是预算比例。
 
         默认达到 80% 提醒收尾，达到 100% 停止继续调用工具。
@@ -25,7 +35,11 @@ class TokenBudgetMiddleware(AgentMiddleware):
         """
         super().__init__()
         # bool 是 int 的子类，因此单独排除 True/False 作为预算。
-        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0:
+        if (
+            isinstance(max_tokens, bool)
+            or not isinstance(max_tokens, int)
+            or max_tokens <= 0
+        ):
             raise ValueError("max_tokens 必须是正整数")
         if not 0 < warn_threshold < hard_stop_threshold <= 1:
             raise ValueError("要求 0 < warn_threshold  < hard_stop_threshold <= 1")
@@ -44,7 +58,10 @@ class TokenBudgetMiddleware(AgentMiddleware):
         # warned：是否已触发过警告；
         # pending：警告是否尚待注入模型请求。
         # setdefault 保留已有状态，因此模型进入下一步时不会重置预算。
-        return runtime.context.setdefault(_KEY, {"seen": {}, "input": 0, "output": 0, "warned": False, "pending": False})
+        return runtime.context.setdefault(
+            _KEY,
+            {"seen": {}, "input": 0, "output": 0, "warned": False, "pending": False},
+        )
 
     @staticmethod
     def _usage(message):
@@ -83,10 +100,19 @@ class TokenBudgetMiddleware(AgentMiddleware):
             scope["input"] += max(0, current[0] - previous[0])
             scope["output"] += max(0, current[1] - previous[1])
             scope["seen"][message.id] = current
+            # 这些子消费已包含在本消息差额中，Run 终态收据兜底不能再加。
+            # 历史恢复时同样只有基线，无本次新增消费，不依赖全局调用缓存。
+            scope.setdefault("child_counted", set()).update(
+                message.additional_kwargs.get(SOURCES_KEY, {}).keys()
+            )
         used = scope["input"] + scope["output"]
         # 发布一个统计快照，RunManager 可在最终 SSE status 中读取。
         # 缺失 usage 的消费没有计入，因此这不保证账单绝对上限。
-        runtime.context["token_usage"] = {"input_tokens": scope["input"], "output_tokens": scope["output"], "total_tokens": used}
+        runtime.context["token_usage"] = {
+            "input_tokens": scope["input"],
+            "output_tokens": scope["output"],
+            "total_tokens": used,
+        }
         if used >= self.max_tokens * self.hard_stop_threshold:
             # 先检查硬停止，避免同一响应既达到停止线又只触发软警告。
             # 本次模型消费已经发生；这里阻止的是后续工具与模型步骤。
@@ -96,7 +122,11 @@ class TokenBudgetMiddleware(AgentMiddleware):
             content = message.content
             if isinstance(content, list):
                 # 保留普通文本、图片等非调用块，清除待执行调用后追加说明。
-                content = [block for block in content if not isinstance(block, dict) or block.get("type") not in _BLOCKS]
+                content = [
+                    block
+                    for block in content
+                    if not isinstance(block, dict) or block.get("type") not in _BLOCKS
+                ]
                 content = [*content, {"type": "text", "text": note}]
             else:
                 content = f"{content}\n\n{note}" if content else note
@@ -110,7 +140,19 @@ class TokenBudgetMiddleware(AgentMiddleware):
             # model_copy 保留原消息 ID，add_messages reducer 因此替换原消息。
             # 返回局部 State 更新，而不是直接修改 state 或抛出 Run 失败异常。
             # create_agent 看到没有 tool_calls 后自然结束，不额外调用模型总结。
-            return {"messages": [message.model_copy(update={"content": content, "tool_calls": [], "invalid_tool_calls": [], "additional_kwargs": extra, "response_metadata": metadata})]}
+            return {
+                "messages": [
+                    message.model_copy(
+                        update={
+                            "content": content,
+                            "tool_calls": [],
+                            "invalid_tool_calls": [],
+                            "additional_kwargs": extra,
+                            "response_metadata": metadata,
+                        }
+                    )
+                ]
+            }
         if used >= self.max_tokens * self.warn_threshold and not scope["warned"]:
             # 此时可能还有工具调用未得到 ToolMessage，不能立刻插入警告。
             # 先登记 pending，等下一次模型请求时工具结果已经完成配对。
@@ -130,7 +172,15 @@ class TokenBudgetMiddleware(AgentMiddleware):
         if pending:
             # override 不把警告写入 checkpoint；这是给模型的收尾提示，
             # 不是直接发给前端的警告事件。返回布尔值供失败时恢复 pending。
-            return request.override(messages=[*request.messages, HumanMessage(content="Token 预算即将耗尽，请依据已有结果完成回答。", name="budget_warning")]), True
+            return request.override(
+                messages=[
+                    *request.messages,
+                    HumanMessage(
+                        content="Token 预算即将耗尽，请依据已有结果完成回答。",
+                        name="budget_warning",
+                    ),
+                ]
+            ), True
         return request, False
 
     def wrap_model_call(self, request, handler):

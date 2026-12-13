@@ -1,5 +1,12 @@
 # Teacher 教学实现
 
+阶段 10 第三课：子用量由每次执行的 SubagentTokenCollector 回调采集，
+清理后回传终态快照。task 元数据使用 subagent_token_usage 和执行 UUID。
+CompletedSubagentUsageMiddleware 在 after_model 先于父预算回填，
+保持消息 ID、配对调用、多结果合并与已归因标记；不扫描跨 Run 全局缓存。
+父预算仍按 seen 差额累计。取消不伪造工具消息，Run 收尾补计尚未计入的
+终态收据，不能将收据与已回填消息重复相加。见 docs/stage-10-subagent-usage.md。
+
 阶段 10 第二课：Gateway lifespan 使用 AsyncExitStack 组织依赖；登记顺序
 为存储、事件桥、Provider、子运行时、Manager，退出顺序相反。
 各资源初始化和登记封装为 app.py 的 _init_* 方法，lifespan 只编排调用；
@@ -14,7 +21,7 @@ SubagentRuntime 先登记幂等 stop 再 await start，覆盖部分启动失败�
 子图使用 create_agent、checkpointer=False，不传父租约/预算/全部消息。
 服务端执行 UUID 与外部 tool_call_id 分开；完成通知必须晚于资源清理。
 父取消不得仅取消跨线程 Future，要发送实际取消并排空；禁止递归 task。
-subagents 及子工具配置为启动快照。子用量单独回传，未合并父预算。
+subagents 及子工具配置为启动快照。子用量经第三课回填父预算；非并发硬预扣。
 本课范围与生产差异见 docs/stage-10-subagents-execution.md。
 
 阶段 9 第二课：skills/middleware.py 在成功读取后标记证据，before_model

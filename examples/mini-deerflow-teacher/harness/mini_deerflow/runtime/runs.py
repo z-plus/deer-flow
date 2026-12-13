@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from mini_deerflow.subagents.usage import finalize_usage
+
 import asyncio
 import logging
 from collections.abc import AsyncIterator
@@ -236,6 +238,9 @@ class RunManager:
             self._finalizing.add(run_id)
 
             async def complete():
+                # 通常由消息回填完成计数；若已有终态收据但图未归因，补齐
+                # 已发生消费。收据按执行 UUID 去重，不与已计入消息重复相加。
+                finalize_usage(context)
                 await self._update(run_id, status=RunStatus.COMPLETED)
                 await self._bridge.publish(
                     run_id,
@@ -270,7 +275,11 @@ class RunManager:
             snapshot = await self.get_run(run_id)
             if snapshot.status in (RunStatus.QUEUED, RunStatus.RUNNING):
                 await self._update(run_id, status=RunStatus.CANCELLED)
-                await self._bridge.publish(run_id, "status", {"status": "cancelled"})
+                await self._bridge.publish(
+                    run_id,
+                    "status",
+                    {"status": "cancelled", "token_usage": finalize_usage(context)},
+                )
             raise
         except Exception as exc:
             logging.error(exc)
@@ -285,7 +294,11 @@ class RunManager:
                 await self._bridge.publish(
                     run_id,
                     "status",
-                    {"status": "failed", "error": str(exc) or type(exc).__name__},
+                    {
+                        "status": "failed",
+                        "error": str(exc) or type(exc).__name__,
+                        "token_usage": finalize_usage(context),
+                    },
                 )
         finally:
             # 取消/异常可能绕过图的 after_agent；幂等补齐 Sandbox 引用释放。

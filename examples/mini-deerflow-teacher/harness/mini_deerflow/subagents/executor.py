@@ -18,6 +18,7 @@ from mini_deerflow.agents.thread_state import ThreadState
 from mini_deerflow.sandbox.middleware import release_runtime_sandbox
 from mini_deerflow.middleware.token_budget import _BLOCKS
 from mini_deerflow.runtime.cancellation import await_drained
+from mini_deerflow.subagents.token_collector import SubagentTokenCollector
 
 
 class SubagentStatus(StrEnum):
@@ -39,6 +40,7 @@ class SubagentResult:
     error: str | None = None
     stop_reason: str | None = None
     token_usage: dict = field(default_factory=dict)
+    token_usage_records: list[dict] = field(default_factory=list)
 
     def finish(self, status, *, error=None):
         # 所有写入发生在子事件循环：终态只确定一次，取消不能覆盖成功。
@@ -104,6 +106,7 @@ class SubagentExecutor:
         from mini_deerflow.agents.lead_agent.agent import _build_middleware
 
         model = None
+        collector = SubagentTokenCollector()
         try:
             # 在子循环创建模型，不把父循环已使用的异步 SDK 客户端跨循环复用。
             # 工厂只初始化本地对象；真正网络请求在下面 ainvoke 中 await。
@@ -129,7 +132,7 @@ class SubagentExecutor:
                     "messages": [HumanMessage(content=prompt)],
                     "skill_context": skill_context,
                 },
-                {"recursion_limit": 10000},
+                {"recursion_limit": 10000, "callbacks": [collector]},
                 context=context,
             )
             final = next(
@@ -156,9 +159,14 @@ class SubagentExecutor:
         finally:
             # 图失败/取消不会保证 after_agent 执行，必须在外层幂等释放子租约。
             # 子 context 独立，不能释放父 Run 的租约。
-            result.token_usage = dict(context.get("token_usage") or {})
             result.stop_reason = context.get("stop_reason", result.stop_reason)
-            await await_drained(self._cleanup(context, model))
+            try:
+                await await_drained(self._cleanup(context, model))
+            finally:
+                # 以模型回调快照为消费事实，不与图预算数字相加。回调可能
+                # 先于 after_model 到达，失败/取消仍要发布已报告记录。
+                result.token_usage_records = collector.snapshot()
+                result.token_usage = collector.total()
 
     @staticmethod
     async def _cleanup(context, model):

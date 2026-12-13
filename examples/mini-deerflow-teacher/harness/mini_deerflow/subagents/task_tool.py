@@ -14,6 +14,12 @@ from langchain_core.tools import StructuredTool
 from mini_deerflow.skills.tool_policy import allowed_names
 from mini_deerflow.subagents.config import get_subagent_config
 from mini_deerflow.subagents.executor import SubagentExecutor, SubagentStatus
+from mini_deerflow.subagents.usage import (
+    EXECUTION_KEY,
+    USAGE_KEY,
+    normalize_usage,
+    record_receipt,
+)
 
 
 def create_task_tool(*, service, config, tools, catalog, model_factory):
@@ -65,12 +71,16 @@ def create_task_tool(*, service, config, tools, catalog, model_factory):
 
     def message(result, runtime):
         payload = result.payload()
+        metadata = {"subagent_result": payload, EXECUTION_KEY: result.task_id}
+        usage = normalize_usage(result.token_usage)
+        if usage is not None:
+            metadata[USAGE_KEY] = usage
         return ToolMessage(
             content=json.dumps(payload, ensure_ascii=False),
             name="task",
             tool_call_id=runtime.tool_call_id,
             status="success" if result.status == SubagentStatus.COMPLETED else "error",
-            additional_kwargs={"subagent_result": payload},
+            additional_kwargs=metadata,
         )
 
     def task(
@@ -80,12 +90,20 @@ def create_task_tool(*, service, config, tools, catalog, model_factory):
         execution = submit(runtime, prompt, subagent_type)
         # 同步工具运行在调用线程；子任务在专属循环执行，不能在其自身线程调用。
         # Future.result 阻塞到清理完成，不能通过停止等待假装取消成功。
-        return message(execution.done.result(), runtime)
+        try:
+            return message(execution.done.result(), runtime)
+        finally:
+            record_receipt(runtime.context, execution.result)
 
     async def atask(
         runtime: ToolRuntime[dict], prompt: str, subagent_type: str = "general-purpose"
     ) -> ToolMessage:
         execution = submit(runtime, prompt, subagent_type)
-        return message(await service.wait(execution), runtime)
+        try:
+            return message(await service.wait(execution), runtime)
+        finally:
+            # wait 收到父取消时先排空，再抛 CancelledError，所以这里能取得
+            # 最终子快照；不为取消伪造 ToolMessage，仍保留消费供 Run 收尾。
+            record_receipt(runtime.context, execution.result)
 
     return StructuredTool.from_function(task, coroutine=atask)
