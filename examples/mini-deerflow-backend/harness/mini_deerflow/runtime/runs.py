@@ -1,3 +1,15 @@
+"""主 Run 的任务事件入口示例。
+
+父 Run R 调用 task，子执行 E 的进度以 custom/data.type=task_* 发布。
+RunManager 给父 context 注入 TaskEventPublisher(bridge, R)，父工具观察
+子快照后发布 started/running/终态；数据库桥沿已有规则先落库再供 SSE 读取。
+子循环不直接写父事件桥；子终态会在清理后、主 Run 的 status/end 之前提交。
+
+Gateway 入口和独立图 custom writer 二选一，避免重复发送。图取消后可能
+不再消费 astream，所以 Gateway 的取消收尾通过 Run 级入口发布终态。
+子进度不拼到主回答，不再累计一次 Token，也不代表任务能跨进程恢复。
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,6 +19,11 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import uuid4
 from mini_deerflow.subagents.usage import finalize_usage
+from mini_deerflow.subagents.events import (
+    PUBLISHER_KEY,
+    TaskEventPublisher,
+    TASK_EVENT_TYPES,
+)
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
 from mini_deerflow.runtime.message_stream import (
@@ -200,17 +217,29 @@ class RunManager:
             context = {
                 "thread_id": snapshot.thread_id,
                 "user_id": snapshot.user_id,
+                PUBLISHER_KEY: TaskEventPublisher(self._bridge, run_id),
             }
             stream = self._agent.astream(
                 # create_agent() 的状态字段固定为 messages（复数）。
                 input={"messages": [HumanMessage(content=message)]},
                 config=thread_config,
                 context=context,
-                stream_mode=["messages", "values"],
+                stream_mode=["messages", "values", "custom"],
             )
             # messages 模式返回 (消息块, 元数据)。
             final_message = None
             async for mode, chunk in stream:
+                if mode == "custom":
+                    # 嵌入图可自行使用 custom writer。Gateway task 已通过
+                    # Run 级入口直接发布，二选一，不能从两条通道重复发送。
+                    if (
+                        isinstance(chunk, dict)
+                        and chunk.get("type") in TASK_EVENT_TYPES
+                    ):
+                        await self._bridge.publish(
+                            run_id, "custom", {**chunk, "run_id": run_id}
+                        )
+                    continue
                 if mode == "values":
                     # 最终 State 包含中间件生成的降级消息和清理后的工具调用。
                     messages = chunk.get("messages", [])

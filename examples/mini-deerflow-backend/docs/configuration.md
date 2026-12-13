@@ -1,5 +1,7 @@
 # 统一配置、缓存与按 Run 动态加载
 
+子任务事件：`subagents.event_poll_interval` 默认0.1秒（大于0且不超过5），控制父工具观察间隔；`subagents.step_max_chars` 默认8192（正整数），限制单步骤文本/参数显示长度。二者沿启动快照，修改后重启；不影响真实模型上下文与Token统计，见 [事件讲义](stage-10-task-events.md)。
+
 数据库扩展：新增 database 节，同时控制 RunStore 与 checkpoint，变化需重启。
 配置示例与生命周期见 [数据库后端讲义](stage-08-database-backends.md)。
 

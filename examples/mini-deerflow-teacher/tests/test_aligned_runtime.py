@@ -12,7 +12,7 @@ from mini_deerflow.runtime.run_store import MemoryRunStore
 def test_completed_event_contains_usage_and_fallback():
     class Agent:
         async def astream(self, input, *, config, context, stream_mode):
-            assert stream_mode == ["messages", "values"]
+            assert stream_mode == ["messages", "values", "custom"]
             context["token_usage"] = {
                 "input_tokens": 10,
                 "output_tokens": 2,

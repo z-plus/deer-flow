@@ -1,5 +1,10 @@
 # Mini DeerFlow 作业约定
 
+第十阶段任务事件已同步：Executor 从 values 采集全部新增步骤，父 task
+观察加锁快照。SSE 为 custom/data.type=task_*；Gateway Run 级发布入口与
+独立图 custom writer 二选一，取消先排空再发终态。usage 为累计快照，
+不得再次加到父预算。步骤显示截断不修改真实上下文，见 docs/stage-10-task-events.md。
+
 对话目录与展示事件由数据库作为事实来源，禁止恢复 localStorage 写入。
 旧浏览器记录只读迁移，HTTP 确认后才能删除；失败不得清空原记录。
 数据库模式通过 ConversationStore + DatabaseStreamBridge 保存/重放事件，
@@ -14,6 +19,10 @@ SQL 实现与 SQLite 实测范围见 docs/stage-08-database-backends.md；不要
 
 遵循仓库根目录 Mini DeerFlow 教学原则。代码注释使用中文；不把未实现的
 生产能力作为已完成能力，不自动用其他循环/摘要组件替代既有语义。
+
+Vue 子任务进度入口为 frontend/src/App.vue 的 custom 处理，状态合并位于
+subtasks.js，展示位于 SubagentCard.vue。实时与数据库重放共用入口；用量快照
+替换，不加入会话汇总第二次；终态不得被旧 running 覆盖。
 
 统一操作员配置位于项目根 config.yaml，示例 config.example.yaml 可提交。
 harness/mini_deerflow/config.py 按绝对路径和 mtime_ns/size/inode 缓存。

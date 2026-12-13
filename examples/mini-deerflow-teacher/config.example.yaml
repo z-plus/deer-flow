@@ -4,6 +4,8 @@ subagents:
   max_turns: 12 # 子模型响应轮数，独立于循环检测与图 recursion_limit
   max_concurrent: 2 # 隔离循环内同时执行的子任务
   max_total_per_run: 4 # 同一主 Run 的总委派上限
+  event_poll_interval: 0.1 # 父工具观察子步骤的间隔，秒；修改后重启
+  step_max_chars: 8192 # 单个步骤文本/参数的显示上限，不影响模型上下文
 
 skills:
   root: skills/public # 相对 config.yaml；可信操作员目录，修改后重启

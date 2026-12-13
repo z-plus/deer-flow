@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+任务事件已同步：[Subagent 后端进度与恢复讲义](docs/stage-10-task-events.md)。含开始、步骤、终态、取消清理和 SQLite 重放；前端已接入子任务卡片，支持状态、步骤、结果、用量及刷新恢复。
+
 父子用量复习：[第十阶段第三课：Token 归因与差额预算](docs/stage-10-subagent-usage-review.md)。包含多子任务合并、消息去重及取消收尾补计。
 
 生命周期复习：[第十阶段第二课：AsyncExitStack 与取消排空](docs/stage-10-exit-stack-review.md)。资源初始化已拆分为独立方法，lifespan 负责顺序编排。
@@ -172,3 +174,11 @@ uv run pytest ../examples/mini-deerflow-backend/tests -q
 
 - [DeerFlow 上下文摘要与面试复习](docs/context-summarization-interview.md)
 
+# 子任务进度界面
+
+前端已接入子任务卡片，展示执行状态、模型与工具步骤、最终结果及累计 Token，
+并支持数据库事件刷新恢复和重放去重。实现与阅读顺序见
+[第十阶段进度事件讲义](docs/stage-10-task-events.md)。
+
+
+本课复习：[Subagent 进度事件设计与面试](docs/stage-10-task-events-review.md)。

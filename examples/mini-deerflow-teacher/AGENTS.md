@@ -1,5 +1,11 @@
 # Teacher 教学实现
 
+阶段 10 第四课：step_events.py 纯转换，Executor 从 values 采集全部新步骤，
+父 task 观察加锁快照。事件为 custom/data.type=task_*；Gateway 使用 Run 级
+发布入口，独立图用 custom writer，两条通道不重复发送。取消先排空再发终态。
+只显示截断步骤，不改模型上下文与消费；usage 是累计快照，不再计入父账本。
+数据库使用已有事件历史和游标重放。协议及生产差异见 docs/stage-10-task-events.md。
+
 阶段 10 第三课：子用量由每次执行的 SubagentTokenCollector 回调采集，
 清理后回传终态快照。task 元数据使用 subagent_token_usage 和执行 UUID。
 CompletedSubagentUsageMiddleware 在 after_model 先于父预算回填，

@@ -1,5 +1,7 @@
 # Mini DeerFlow Teacher
 
+第十阶段第四课已接入 [Subagent 后端进度事件与恢复](docs/stage-10-task-events.md)：开始、步骤与终态，支持取消收尾、custom 流及数据库重放。先读 [设计](docs/stage-10-task-events-design.md)，作业前端已接入卡片与刷新恢复。
+
 第十阶段第三课已接入 [父子 Token 用量归因与预算回填](docs/stage-10-subagent-usage.md)：真实回调采集、消息归因去重、父预算差额统计与取消终态收据。先读 [设计](docs/stage-10-subagent-usage-design.md)，不要将事后统计误称为并发硬预算预留。
 
 第十阶段第二课已接入 [AsyncExitStack 资源生命周期](docs/stage-10-exit-stack.md)：集中登记退出顺序，覆盖部分启动失败、关闭错误和取消排空。子任务执行逻辑保持不变。
@@ -154,3 +156,5 @@ GET /api/runs/{run_id}/stream
 ```text
 DELETE /api/runs/{run_id}
 ```
+
+下一阶段：[第十一阶段 MCP 设计入口](docs/stage-11-mcp-design.md)。

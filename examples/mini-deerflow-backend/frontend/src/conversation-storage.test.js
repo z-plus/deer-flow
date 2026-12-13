@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computed, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage.js'
+import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks.js'
 
 // 执行 App 的真实存储/重建逻辑，不复制一份简化实现；DOM 生命周期由测试注入。
 const source = readFileSync(new URL('./App.vue', import.meta.url), 'utf8')
@@ -33,11 +34,55 @@ function mount({ legacy = null, importFails = false, storageFails = false } = {}
     removeItem() { removed = true },
     setItem() { assert.fail('不得再写入浏览器存储') },
   }
-  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice}')(
-    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, { randomUUID }, fetch, storage,
+  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'applyTaskEvent', 'interruptUnfinishedTasks', 'hasSubtask', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice}')(
+    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, applyTaskEvent, interruptUnfinishedTasks, hasSubtask, { randomUUID }, fetch, storage,
   )
   return { app, boot: () => boot(), urls, removed: () => removed }
 }
+
+test('子任务事件刷新恢复、重复帧去重，卡片用量不重复加入主回答', () => {
+  const { app } = mount()
+  const base = { run_id: 'r', task_id: 'call', execution_id: 'child', description: '计算', subagent_type: 'general-purpose' }
+  const custom = (n, data) => ({ id: `db-${n}`, event: 'custom', data: { ...base, ...data } })
+  const message = reply()
+  message.storedEvents = [
+    custom(1, { type: 'task_started', sequence: 1 }),
+    custom(2, { type: 'task_running', sequence: 2, message_index: 1, message: { type: 'ai', content: '结果' }, usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } }),
+    custom(3, { type: 'task_completed', sequence: 3, result: '完成', usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } }),
+    { id: 'db-4', event: 'status', data: { status: 'completed', token_usage: { input_tokens: 6, output_tokens: 4, total_tokens: 10 } } },
+  ]
+  const duplicate = structuredClone(message.storedEvents[1])
+  const restored = app.hydrate({ messages: [message] }).messages[0]
+  const task = restored.subtasks[0]
+  assert.equal(task.status, 'completed')
+  assert.equal(task.result, '完成')
+  assert.equal(restored.blocks.filter(b => b.type === 'subagent').length, 1)
+  assert.equal(hasSubtask(restored, { name: 'task', id: 'call' }), true)
+  app.consume(`id: ${duplicate.id}\nevent: custom\ndata: ${JSON.stringify(duplicate.data)}`, restored)
+  assert.equal(task.steps.length, 1)
+  assert.equal(conversationTokenUsage([restored]).total_tokens, 10)
+})
+
+test('累计快照替换、并行任务隔离，迟到步骤不覆盖终态', () => {
+  const reply = { runId: 'r' }
+  const base = { task_id: 'call', execution_id: 'one' }
+  const usage = n => ({ input_tokens: n, output_tokens: 0, total_tokens: n })
+  const task = applyTaskEvent(reply, { ...base, type: 'task_running', sequence: 2, message_index: 1, message: { type: 'ai' }, usage: usage(100) })
+  applyTaskEvent(reply, { ...base, type: 'task_completed', sequence: 4, usage: usage(200), result: 'done' })
+  applyTaskEvent(reply, { ...base, type: 'task_running', sequence: 3, message_index: 2, message: { type: 'tool', content: 'late' }, usage: usage(150) })
+  applyTaskEvent(reply, { ...base, type: 'task_running', sequence: 3, message_index: 2, message: { type: 'tool' } })
+  assert.equal(task.status, 'completed')
+  assert.equal(task.usage.total_tokens, 200)
+  assert.equal(task.steps.length, 2)
+  applyTaskEvent(reply, { ...base, execution_id: 'two', type: 'task_started', sequence: 1 })
+  interruptUnfinishedTasks(reply)
+  assert.equal(reply.subtasks[1].status, 'interrupted')
+  applyTaskEvent(reply, { ...base, execution_id: 'two', type: 'task_cancelled', sequence: 2 })
+  assert.equal(reply.subtasks[1].status, 'cancelled')
+  assert.equal(applyTaskEvent(reply, { ...base, run_id: 'other', type: 'task_started' }), null)
+  assert.equal(applyTaskEvent(reply, { ...base, type: 'unknown' }), null)
+  assert.equal(reply.subtasks.length, 2)
+})
 
 test('数据库事件重建正文、工具、用量，重复帧不再拼接内容', () => {
   const { app } = mount()

@@ -1,6 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage'
+import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks'
+import SubagentCard from './SubagentCard.vue'
 
 // 仅用于一次性迁移；新对话、回答和事件均由服务端落库。
 const LEGACY_KEY = 'mini-deerflow-conversations-v1'
@@ -57,6 +59,7 @@ function hydrate(chat) {
       reply.status = 'failed'
       reply.error = '服务已重启，之前的执行已中断；历史内容已从数据库恢复。'
     }
+    if (!reply.live && ['completed', 'failed', 'cancelled'].includes(reply.status)) interruptUnfinishedTasks(reply)
   }
   return chat
 }
@@ -142,6 +145,16 @@ function rememberToolResult(reply, data) {
   tool.output = text(data.content)
   tool.artifact = data.artifact
 }
+// 示例：同一子任务连续收到多个 running，只更新同一个卡片对象。
+// 卡片绑定该对象，步骤与用量更新后 Vue 自动刷新；数据库重放也走此入口。
+function rememberTask(reply, data) {
+  const task = applyTaskEvent(reply, data)
+  if (!task) return
+  reply.blocks ||= []
+  if (!reply.blocks.some(block => block.type === 'subagent' && block.task.key === task.key)) {
+    reply.blocks.push({ key: task.key, type: 'subagent', task })
+  }
+}
 async function checked(response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
   return response
@@ -178,6 +191,7 @@ function consume(frame, reply, replay = false) {
     rememberToolCalls(reply, data.tool_calls)
   }
   if (event === 'tool') rememberToolResult(reply, data)
+  if (event === 'custom') rememberTask(reply, data)
   if (event === 'status') {
     reply.status = data.status
     reply.error = data.error || ''
@@ -196,9 +210,11 @@ function consume(frame, reply, replay = false) {
     reply.gap = true
     reply.error = '部分历史事件已被服务端裁剪，回答可能不完整。'
   }
+  if (event === 'status' && ['completed', 'failed', 'cancelled'].includes(reply.status)) interruptUnfinishedTasks(reply)
   if (id) reply.cursor = id
   if (event === 'end') {
     reply.ended = true
+    interruptUnfinishedTasks(reply)
     if (!['completed', 'failed', 'cancelled'].includes(reply.status)) {
       reply.status = 'failed'
       reply.error = '执行已中断，历史事件已读取完毕。'
@@ -376,7 +392,8 @@ onBeforeUnmount(stop)
               <template v-for="block in item.blocks" :key="block.key">
                 <div v-if="block.type === 'content'" class="content output-block">{{ block.content }}</div>
                 <details v-else-if="block.type === 'reasoning'" class="reasoning output-block"><summary>模型返回的推理内容</summary><div class="content">{{ block.content }}</div></details>
-                <div v-else-if="block.type === 'tool'" class="tools output-block"><details class="tool-card" open><summary><span>⚙ {{ block.tool.name }}</span><em :class="block.tool.status">{{ block.tool.status === 'calling' ? '调用中' : block.tool.status }}</em></summary><div v-if="block.tool.args" class="tool-block"><label>输入参数</label><pre>{{ block.tool.args }}</pre></div><div v-if="block.tool.output" class="tool-block"><label>工具输出</label><pre>{{ block.tool.output }}</pre></div><div v-if="block.tool.artifact" class="tool-block"><label>Artifact</label><pre>{{ JSON.stringify(block.tool.artifact, null, 2) }}</pre></div></details></div>
+                <SubagentCard v-else-if="block.type === 'subagent'" :task="block.task" />
+                <div v-else-if="block.type === 'tool' && !hasSubtask(item, block.tool)" class="tools output-block"><details class="tool-card" open><summary><span>⚙ {{ block.tool.name }}</span><em :class="block.tool.status">{{ block.tool.status === 'calling' ? '调用中' : block.tool.status }}</em></summary><div v-if="block.tool.args" class="tool-block"><label>输入参数</label><pre>{{ block.tool.args }}</pre></div><div v-if="block.tool.output" class="tool-block"><label>工具输出</label><pre>{{ block.tool.output }}</pre></div><div v-if="block.tool.artifact" class="tool-block"><label>Artifact</label><pre>{{ JSON.stringify(block.tool.artifact, null, 2) }}</pre></div></details></div>
               </template>
             </template>
             <!-- 兼容升级前保存在 localStorage 中的旧消息结构。 -->

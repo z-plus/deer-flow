@@ -79,6 +79,8 @@ class SubagentsConfig(Settings):
     max_turns: int = Field(default=12, ge=1)
     max_concurrent: int = Field(default=2, ge=1, le=8)
     max_total_per_run: int = Field(default=4, ge=1)
+    event_poll_interval: float = Field(default=0.1, gt=0, le=5)
+    step_max_chars: int = Field(default=8192, ge=1)
 
 
 class AppConfig(Settings):
