@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from mini_deerflow.sandbox.config import SandboxConfig
 from mini_deerflow.persistence.config import DatabaseConfig
+from mini_deerflow.mcp.config import MCPConfig
 
 
 class Settings(BaseModel):
@@ -84,6 +85,7 @@ class SubagentsConfig(Settings):
 
 
 class AppConfig(Settings):
+    mcp: MCPConfig = Field(default_factory=MCPConfig)
     subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)

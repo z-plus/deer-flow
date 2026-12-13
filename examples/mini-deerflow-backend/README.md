@@ -4,6 +4,12 @@
 
 ## 当前状态
 
+第十一阶段 MCP 已同步：[普通工具接入讲义](docs/stage-11-mcp-execution.md)。
+包含工具发现、按用户与会话复用连接、同步/异步调用、取消排空和 Windows 兼容。
+默认不启用外部服务，按 config.example.yaml 的 mcp 示例配置后重启。
+本课复习：[MCP 工具、会话与异步生命周期](docs/stage-11-mcp-review.md)。
+Windows CLI 已显式固定 Selector，stdio MCP 使用独立 Proactor，兼容 psycopg。
+
 任务事件已同步：[Subagent 后端进度与恢复讲义](docs/stage-10-task-events.md)。含开始、步骤、终态、取消清理和 SQLite 重放；前端已接入子任务卡片，支持状态、步骤、结果、用量及刷新恢复。
 
 父子用量复习：[第十阶段第三课：Token 归因与差额预算](docs/stage-10-subagent-usage-review.md)。包含多子任务合并、消息去重及取消收尾补计。

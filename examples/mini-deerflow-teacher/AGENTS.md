@@ -1,5 +1,17 @@
 # Teacher 教学实现
 
+Windows CLI 通过 app.gateway.event_loop:create_event_loop 显式选择 Selector，
+兼容新版 Uvicorn 的 loop_factory；不能仅设置全局 policy 依赖 reload 行为。
+
+阶段 11 第一课：mcp/config.py 校验，client.py 转换连接参数，runtime.py
+发现工具并按 user/thread/server 缓存会话。SDK 会话由专门 owner Task 创建、
+退出；Gateway 退出栈只登记 MCPRuntime.aclose，不能跨 Task 退出 SDK 上下文。
+MCP 早于 SubagentRuntime/Manager 登记，执行排空后才关闭会话；子图调用桥接
+回 Gateway 循环。mcp 配置为启动快照。普通工具边界与后续能力见
+docs/stage-11-mcp-execution.md；stdio 是宿主机进程，不是 LocalSandbox 隔离。
+Windows Gateway 若使用 Selector，MCP 自动使用专属 Proactor 线程；协议资源
+始终只属于同一个循环，关闭时先排空、再停循环并 join，不修改 Gateway policy。
+
 阶段 10 第四课：step_events.py 纯转换，Executor 从 values 采集全部新步骤，
 父 task 观察加锁快照。事件为 custom/data.type=task_*；Gateway 使用 Run 级
 发布入口，独立图用 custom writer，两条通道不重复发送。取消先排空再发终态。

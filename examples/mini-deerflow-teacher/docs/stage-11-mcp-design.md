@@ -4,7 +4,7 @@
 
 已有工具是本地 Python 函数，Skills 提供流程，Subagent 提供委派执行。MCP 则把外部服务提供的工具转换成 Agent 可调用的工具。模型仍看到工具名称、说明和参数 schema，由后端执行远端协议调用。
 
-本阶段沿当前教学进度编号为十一。早期 learning_stages 的十、十一仍是最初规划（MCP、Subagent），不应据此误认为 MCP 已实现。
+本阶段沿当前教学进度编号为十一，Teacher 的 learning_stages 已同步为第十阶段 Subagent、第十一阶段 MCP。
 
 ## DeerFlow 源码阅读顺序
 
@@ -14,7 +14,7 @@
 4. [cache.py](../../../backend/packages/harness/deerflow/mcp/cache.py)：缓存发现结果，配置变化时失效，避免旧发现结果覆盖新配置。
 5. [session_pool.py](../../../backend/packages/harness/deerflow/mcp/session_pool.py)：会话复用、运行作用域与资源释放。
 
-## 下一课实现边界
+## 本课实现边界
 
 先在 Teacher 实现普通 MCP 工具的配置、发现、Agent 注册与调用闭环，资源统一纳入 AsyncExitStack；首次提供本地可运行的服务验证。连接错误、调用错误和取消需要沿现有工具处理链传播。禁止直接把任意远端定义无校验地注入模型工具清单。
 
@@ -24,4 +24,4 @@
 
 生产版还包含 OAuth、个人连接、沙箱路由、后台持久任务、多进程失效等。本课先不实现这些能力，不宣称已完整复制生产 MCP。MCP 调用外部服务也不自动获得 LocalSandbox 的隔离。
 
-本文件是下一阶段设计入口，当前尚未接入 MCP 运行代码。
+Teacher 已实现本课普通 MCP 闭环，详见 [实现讲义](stage-11-mcp-execution.md)。当前作业已同步，并保留作业自己的统一配置类位置。

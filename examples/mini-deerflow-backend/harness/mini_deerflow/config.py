@@ -11,6 +11,7 @@ import os
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from mini_deerflow.mcp.config import MCPServerConfig
 from mini_deerflow.sandbox.config import SandboxConfig
 from mini_deerflow.persistence.config import DatabaseConfig
 
@@ -83,7 +84,42 @@ class SubagentsConfig(Settings):
     step_max_chars: int = Field(default=8192, ge=1)
 
 
+class MCPConfig(BaseModel):
+    """整组 MCP 策略；单台服务器字段仍由 mcp/config.py 的模型负责。
+
+    例：servers={"math": MCPServerConfig(...)}，最多缓存 64 个身份会话。
+    一个用户的两个 thread 连接同一服务器，占两项；不是“最多 64 个服务器”。
+    本对象属于启动快照，修改 YAML 不会在线替换现有连接，重启后生效。
+    """
+
+    # forbid/strict 与其他策略配置一致；allow_inf_nan=False 拒绝无限超时和 NaN。
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    # 键是操作员指定的 server 名，值是每台服务器配置；默认没有外部 MCP 工具。
+    servers: dict[str, MCPServerConfig] = Field(
+        default_factory=dict
+    )  # 键是操作员指定的服务器名。
+    init_timeout_seconds: float = Field(
+        # 发现和首次初始化的等待上限，退出 SDK 上下文仍需完成资源清理，
+        # 所以不是承诺超过该秒数后所有收尾一定立即结束。
+        default=15.0,
+        gt=0,
+    )  # 发现/首次会话初始化的等待上限。
+    call_timeout_seconds: float = Field(
+        # 单次协议调用的等待上限，不包括同会话的排队等锁时间。
+        # 超时发送取消/退休连接，但不保证远端副作用已停止或回滚。
+        default=60.0,
+        gt=0,
+    )  # 协议工具调用上限，不是 LLM 超时。
+    max_sessions: int = Field(
+        # 含初始化中与已就绪的 user/thread/server 记录；达到上限拒绝新会话。
+        default=64,
+        ge=1,
+    )  # 已初始化和初始化中的身份会话共同计数。
+
+
 class AppConfig(Settings):
+    # 整组 MCP 和其他模块一起解析、缓存、深拷贝；运行对象/锁不进入配置模型。
+    mcp: MCPConfig = Field(default_factory=MCPConfig)
     subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)

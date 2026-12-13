@@ -43,3 +43,15 @@ token_budget:
 summarization:
   trigger_tokens: 12000 # 上下文估算大小，区别于累计消费预算
   keep_messages: 8 # 保留末尾窗口；保护工具配对时可保留更多
+# MCP 工具与会话属于启动快照，修改后重启 Gateway。默认不连接外部服务。
+# 演示：uv sync 后启用 math，使用当前虚拟环境的 python 启动本地协议服务。
+mcp:
+  init_timeout_seconds: 15.0
+  call_timeout_seconds: 60.0
+  max_sessions: 64
+  servers: {}
+  # servers:
+  #   math:
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "mini_deerflow.mcp.demo_server"]

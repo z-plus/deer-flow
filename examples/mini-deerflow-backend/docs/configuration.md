@@ -1,5 +1,13 @@
 # 统一配置、缓存与按 Run 动态加载
 
+MCP 配置位于 mcp：servers 声明 stdio/http/sse 服务，默认空；
+init_timeout_seconds 限制发现/初始化，call_timeout_seconds 限制工具调用，
+max_sessions 限制身份会话缓存数量。修改后重启；详见
+[MCP 执行讲义](stage-11-mcp-execution.md)。
+
+Windows CLI 显式使用 app.gateway.event_loop:create_event_loop 创建 Selector，
+不依赖 reload 或全局 policy；stdio MCP 再使用专属 Proactor 线程。
+
 子任务事件：`subagents.event_poll_interval` 默认0.1秒（大于0且不超过5），控制父工具观察间隔；`subagents.step_max_chars` 默认8192（正整数），限制单步骤文本/参数显示长度。二者沿启动快照，修改后重启；不影响真实模型上下文与Token统计，见 [事件讲义](stage-10-task-events.md)。
 
 数据库扩展：新增 database 节，同时控制 RunStore 与 checkpoint，变化需重启。

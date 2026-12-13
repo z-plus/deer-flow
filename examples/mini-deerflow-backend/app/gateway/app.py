@@ -22,6 +22,7 @@ from mini_deerflow.sandbox.sandbox_provider import (
 from mini_deerflow.streaming import MemoryStreamBridge
 from mini_deerflow.subagents.runtime import SubagentRuntime
 from mini_deerflow.subagents.task_tool import create_task_tool
+from mini_deerflow.mcp.runtime import MCPRuntime
 from mini_deerflow.tools import add, multiply, division
 from dotenv import load_dotenv
 
@@ -109,6 +110,27 @@ async def _init_subagents(app: FastAPI, stack: AsyncExitStack, tools):
     return lead_tools
 
 
+async def _init_mcp(app: FastAPI, stack: AsyncExitStack, tools):
+    """先登记关闭再发现工具，发现失败也会释放之前创建的依赖。
+
+    MCP 早于子运行时和 Manager 登记，退出时先排空执行，再关闭它们借用的
+    MCP 连接。Windows Selector 兼容由 MCPRuntime 内部负责，lifespan 只编排。
+
+    例：原 tools=[add,multiply,...]，发现 math/multiply 后返回
+    [add,multiply,...,mcp_math_multiply]。该基础清单再传给子图和主图，
+    子图仍由 create_task_tool 按父技能策略过滤，不因接入 MCP 自动获得权限。
+    """
+    # 配置是数据，runtime 才拥有连接/Task；共享服务放 app.state，不能放 checkpoint。
+    app.state.mcp_runtime = MCPRuntime(
+        app.state.config.mcp, app.state.config.sandbox.base_dir
+    )
+    stack.push_async_callback(_close_resource, app.state.mcp_runtime.aclose)
+    # 此处传绑定方法，不是提前调用 aclose()；真正退出时才创建关闭协程。
+    # 登记在 await discover 前，覆盖发现到一半、初始化专属线程后失败等情况。
+    # discover 返回的是工具对象列表，[*tools, *远端工具] 生成新清单，不修改入参。
+    return [*tools, *await app.state.mcp_runtime.discover(tools)]
+
+
 def _init_agent_runtime(app: FastAPI, tools):
     """组装初始图与每 Run 选图包装器；不在这里启动任务。"""
     agent = make_lead_agent(
@@ -155,6 +177,9 @@ async def lifespan(app: FastAPI):
         _init_stream_bridge(app, stack)
         _init_sandbox(app, stack)
         tools = _init_agent_dependencies(app)
+        # MCP 工具必须先发现，随后子图基础工具与主图才能获得同一套定义。
+        # 退出栈后进先出：Manager → SubagentRuntime → MCP → Provider → Bridge → DB。
+        tools = await _init_mcp(app, stack, tools)
         tools = await _init_subagents(app, stack, tools)
         _init_agent_runtime(app, tools)
         _init_run_manager(app, stack)

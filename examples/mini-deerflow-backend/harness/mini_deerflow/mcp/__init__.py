@@ -1,2 +1,1 @@
-"""Stage 10: bounded MCP client and tool adaptation."""
-
+"""普通 MCP 工具的发现、会话所有权和生命周期。"""

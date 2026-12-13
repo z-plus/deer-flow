@@ -18,7 +18,7 @@ LEARNING_STAGES = (
     LearningStage(7, "thread-workspace", ("sandbox", "tools")),
     LearningStage(8, "durable-runs-and-events", ("persistence",)),
     LearningStage(9, "skills", ("skills",)),
-    LearningStage(10, "mcp", ("mcp",)),
-    LearningStage(11, "subagents", ("subagents",)),
+    LearningStage(10, "subagents", ("subagents",)),
+    LearningStage(11, "mcp", ("mcp",)),
     LearningStage(12, "auth-and-memory", ("memory",)),
 )

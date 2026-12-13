@@ -9,6 +9,8 @@ description = "A staged, from-scratch DeerFlow backend learning project"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "langchain-mcp-adapters>=0.2.1,<0.3",
+    "mcp>=1.26,<2",
     "sqlalchemy>=2.0",
     "aiosqlite>=0.20",
     "langgraph-checkpoint-sqlite>=3.0",
@@ -22,7 +24,7 @@ dependencies = [
     "pyyaml>=6.0",
     "python-dotenv",
     "starlette",
-    "uvicorn",
+    "uvicorn>=0.54",
     "httpx[socks]",
     "sqlalchemy[asyncio]"
 ]

@@ -20,6 +20,7 @@ from mini_deerflow.config import load_config
 from mini_deerflow.skills.catalog import SkillCatalog
 from mini_deerflow.subagents.runtime import SubagentRuntime
 from mini_deerflow.subagents.task_tool import create_task_tool
+from mini_deerflow.mcp.runtime import MCPRuntime
 from mini_deerflow.sandbox.sandbox_provider import (
     get_sandbox_provider,
     shutdown_sandbox_provider,
@@ -95,6 +96,19 @@ async def _init_subagents(app: FastAPI, stack: AsyncExitStack, tools):
     return lead_tools
 
 
+async def _init_mcp(app: FastAPI, stack: AsyncExitStack, tools):
+    """先登记关闭再发现工具；发现失败时已有资源也能逆序释放。
+
+    MCP 登记早于子运行时和 Manager，因此关闭时两者先排空，最后才关闭
+    其工具仍可能借用的 MCP 会话。共享对象只保存到 app.state，不写 State。
+    """
+    app.state.mcp_runtime = MCPRuntime(
+        app.state.config.mcp, app.state.config.sandbox.base_dir
+    )
+    stack.push_async_callback(_close_resource, app.state.mcp_runtime.aclose)
+    return [*tools, *await app.state.mcp_runtime.discover(tools)]
+
+
 def _init_agent_runtime(app: FastAPI, tools):
     """组装初始图与每 Run 选图包装器；不在这里启动任务。"""
     agent = make_lead_agent(
@@ -141,6 +155,7 @@ async def lifespan(app: FastAPI):
         _init_stream_bridge(app, stack)
         _init_sandbox(app, stack)
         tools = _init_agent_dependencies(app)
+        tools = await _init_mcp(app, stack, tools)
         tools = await _init_subagents(app, stack, tools)
         _init_agent_runtime(app, tools)
         _init_run_manager(app, stack)

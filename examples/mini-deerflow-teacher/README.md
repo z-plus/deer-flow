@@ -1,5 +1,10 @@
 # Mini DeerFlow Teacher
 
+第十一阶段第一课已接入 [普通 MCP 工具执行闭环](docs/stage-11-mcp-execution.md)：
+配置、工具发现、身份会话复用、Agent 调用、跨循环桥接与资源关闭。
+先读 [模块设计](docs/stage-11-mcp-design.md)，再运行本地 demo_server。
+Windows CLI 使用显式 Selector 工厂，stdio MCP 使用专属 Proactor；两种 reload 模式一致。
+
 第十阶段第四课已接入 [Subagent 后端进度事件与恢复](docs/stage-10-task-events.md)：开始、步骤与终态，支持取消收尾、custom 流及数据库重放。先读 [设计](docs/stage-10-task-events-design.md)，作业前端已接入卡片与刷新恢复。
 
 第十阶段第三课已接入 [父子 Token 用量归因与预算回填](docs/stage-10-subagent-usage.md)：真实回调采集、消息归因去重、父预算差额统计与取消终态收据。先读 [设计](docs/stage-10-subagent-usage-design.md)，不要将事后统计误称为并发硬预算预留。

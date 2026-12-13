@@ -1,5 +1,13 @@
 # Mini DeerFlow 作业约定
 
+第十一阶段普通 MCP 已从 Teacher 同步：mcp/config.py 校验、client.py 转换参数、
+runtime.py 负责发现与身份会话。Gateway 在 MCP 后注册子运行时与 Manager，
+退出时先排空执行，再关闭 MCP。SDK 上下文在同一 owner Task 内创建和退出。
+Windows Selector 下使用专属 Proactor 线程，关闭时 join，避免 stdio 不兼容。
+mcp 为启动快照，修改需重启；边界见 docs/stage-11-mcp-execution.md。
+Windows 循环由 CLI 显式指定 app.gateway.event_loop 工厂，reload 与非 reload
+均使用 Selector；不能仅设置全局 policy 后假定 Uvicorn 会遵循它。
+
 第十阶段任务事件已同步：Executor 从 values 采集全部新增步骤，父 task
 观察加锁快照。SSE 为 custom/data.type=task_*；Gateway Run 级发布入口与
 独立图 custom writer 二选一，取消先排空再发终态。usage 为累计快照，

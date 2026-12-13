@@ -43,3 +43,15 @@ token_budget:
 summarization:
   trigger_tokens: 12000 # 上下文估算大小，区别于累计消费预算
   keep_messages: 8 # 保留末尾窗口；保护工具配对时可保留更多
+# MCP 是启动快照，修改后重启。默认不启动进程或连接远端服务。
+mcp:
+  init_timeout_seconds: 15.0 # 工具发现、首次身份会话初始化的等待上限
+  call_timeout_seconds: 60.0 # 单次协议工具调用上限，不自动重试副作用
+  max_sessions: 64 # 用户/thread/server 隔离会话的缓存上限
+  servers: {}
+  # 替换上面的 servers: {} 即可启用本地演示（先 uv sync，再 uv run 启动）：
+  # servers:
+  #   math:
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "mini_deerflow.mcp.demo_server"]

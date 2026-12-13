@@ -102,6 +102,40 @@ def test_exit_order_and_partial_startup(monkeypatch, ending):
         assert "serving" not in events
 
 
+@pytest.mark.parametrize("discovery_fails", [False, True])
+def test_mcp_closes_after_executions_before_provider(monkeypatch, discovery_fails):
+    gateway, events = install_resources(monkeypatch)
+
+    class MCP:
+        def __init__(self, *args):
+            pass
+
+        async def discover(self, tools):
+            events.append("mcp.discover")
+            if discovery_fails:
+                raise ValueError("discovery failed")
+            return []
+
+        async def aclose(self):
+            events.append("mcp.close")
+
+    monkeypatch.setattr(gateway, "MCPRuntime", MCP)
+
+    async def run():
+        async with gateway.lifespan(FastAPI()):
+            pass
+
+    if discovery_fails:
+        with pytest.raises(ValueError, match="discovery failed"):
+            asyncio.run(run())
+    else:
+        asyncio.run(run())
+    closed = [event for event in events if event.endswith((".close", ".stop"))]
+    assert closed == (
+        ["manager.close", "subagents.stop"] if not discovery_fails else []
+    ) + ["mcp.close", "provider.close", "bridge.close", "storage.close"]
+
+
 def test_repeated_cancel_drains_before_dependencies_close(monkeypatch):
     async def run():
         gate = asyncio.Event()

@@ -30,6 +30,9 @@ class ReloadingAgentRuntime:
         with self._lock:
             config = load_config()
             restart = (
+                # MCP 工具闭包与会话由 lifespan 创建，不能只重读 YAML 就在线
+                # 换服务器；比较配置用于提示重启，并非执行热切换。
+                config.mcp.model_dump(),
                 config.subagents.model_dump(),
                 config.skills.model_dump(),
                 config.database.model_dump(),
@@ -37,6 +40,8 @@ class ReloadingAgentRuntime:
                 config.model.model_dump(),
             )
             expected = (
+                # 和启动时真正创建资源使用的配置比较，而不是与上一个 Run 比较。
+                self._startup.mcp.model_dump(),
                 self._startup.subagents.model_dump(),
                 self._startup.skills.model_dump(),
                 self._startup.database.model_dump(),
@@ -45,13 +50,16 @@ class ReloadingAgentRuntime:
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "database/model/sandbox/skills/subagents 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox/skills/subagents/mcp 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
                 update={
+                    # 即便其他中间件参数变化触发重建图，MCP 仍沿用启动快照。
+                    # 否则图中的旧工具可能与新配置服务器信息错配。
+                    "mcp": self._startup.mcp,
                     "subagents": self._startup.subagents,
                     "skills": self._startup.skills,
                     "database": self._startup.database,
