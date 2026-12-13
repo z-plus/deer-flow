@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from mini_deerflow.mcp.config import MCPServerConfig
 from mini_deerflow.sandbox.config import SandboxConfig
 from mini_deerflow.persistence.config import DatabaseConfig
+from mini_deerflow.auth_config import AuthConfig
 
 
 class Settings(BaseModel):
@@ -118,6 +119,7 @@ class MCPConfig(BaseModel):
 
 
 class AppConfig(Settings):
+    auth: AuthConfig = Field(default_factory=AuthConfig)
     # 整组 MCP 和其他模块一起解析、缓存、深拷贝；运行对象/锁不进入配置模型。
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)

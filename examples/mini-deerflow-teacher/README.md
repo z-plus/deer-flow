@@ -1,5 +1,10 @@
 # Mini DeerFlow Teacher
 
+第十二阶段第一课已接入 [可信身份与资源所有权](docs/stage-12-trusted-identity.md)：
+本地注册/登录、JWT Cookie、账户版本校验、CSRF 和 Thread/Run/SSE 归属检查。
+先读 [模块设计](docs/stage-12-auth-memory-design.md)，再访问 Gateway 根路径体验最小界面。长期记忆仍属下一课。
+密码最少 6 位；auth.allow_default_login 可开启固定 local-user 默认登录，本地已开启。
+
 第十一阶段第一课已接入 [普通 MCP 工具执行闭环](docs/stage-11-mcp-execution.md)：
 配置、工具发现、身份会话复用、Agent 调用、跨循环桥接与资源关闭。
 先读 [模块设计](docs/stage-11-mcp-design.md)，再运行本地 demo_server。

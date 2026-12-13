@@ -135,11 +135,11 @@ class RunManager:
         # put 已复制数据，本地 snapshot 不再与 Store 内部对象共享。
         return snapshot
 
-    async def get_run(self, run_id: str) -> RunSnapshot:
+    async def get_run(self, run_id: str, *, user_id: str | None = None) -> RunSnapshot:
         """读取 Run 的最新快照。"""
 
         # Store 负责自己的读取一致性与副本隔离，无需再拿任务注册锁。
-        snapshot = await self._store.get(run_id)
+        snapshot = await self._store.get(run_id, user_id=user_id)
         if snapshot is None:
             raise RunNotFoundError(f"Run 不存在: {run_id}")
         return snapshot

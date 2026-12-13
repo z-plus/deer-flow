@@ -8,7 +8,9 @@ export default defineConfig(({ mode }) => {
     plugins: [vue()],
     server: {
       port: 5173,
-      proxy: { '/api': { target: env.GATEWAY_URL || 'http://127.0.0.1:8001', changeOrigin: true } },
+      // 保留浏览器 Host，让 Gateway 的 Origin/Host 同源校验能看到真实入口。
+      // 不能靠重写 Origin 使跨站请求“通过”；只转发到指定的后端连接地址。
+      proxy: { '/api': { target: env.GATEWAY_URL || 'http://127.0.0.1:8001', changeOrigin: false } },
     },
   }
 })

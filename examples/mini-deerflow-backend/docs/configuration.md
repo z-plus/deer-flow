@@ -1,5 +1,11 @@
 # 统一配置、缓存与按 Run 动态加载
 
+auth 为启动快照：allow_registration、token_expiry_days、login_attempts、
+login_window_seconds。没有匿名认证回退开关；签名密钥不在 YAML，保存在
+sandbox.base_dir/auth/jwt_secret。详见 [身份讲义](stage-12-trusted-identity.md)。
+另有 allow_default_login（模板默认 false），启用后可无密码签发固定 local-user
+会话；不是自动跳过全部 API 认证。密码长度前后端统一为 6～1024 字符。
+
 MCP 配置位于 mcp：servers 声明 stdio/http/sse 服务，默认空；
 init_timeout_seconds 限制发现/初始化，call_timeout_seconds 限制工具调用，
 max_sessions 限制身份会话缓存数量。修改后重启；详见

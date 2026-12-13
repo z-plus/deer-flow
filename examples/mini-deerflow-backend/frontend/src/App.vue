@@ -3,8 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage'
 import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks'
 import SubagentCard from './SubagentCard.vue'
+import LoginForm from './LoginForm.vue'
+import { createSessionTransport } from './session'
 
-// 仅用于一次性迁移；新对话、回答和事件均由服务端落库。
+// 旧匿名浏览器记录只能在登录后明确确认归属再导入，不自动分配给首个账号。
 const LEGACY_KEY = 'mini-deerflow-conversations-v1'
 const loading = ref(false)
 const conversations = ref([])
@@ -16,11 +18,98 @@ const cancellingRun = ref('')
 const notice = ref('')
 const panel = ref(false)
 const scrollArea = ref(null)
+const sessionUser = ref(null)
+const authBusy = ref(true)
+const authNotice = ref('')
+const authOptions = ref({ allow_registration: false, allow_default_login: false })
+const oldPassword = ref(''), newPassword = ref('')
+const legacyConfirmed = ref(false)
 const current = computed(() => conversations.value.find(c => c.id === selected.value))
 const conversationUsage = computed(() => conversationTokenUsage(current.value?.messages))
 const active = computed(() => current.value?.messages.findLast(m => m.role === 'assistant'))
 const pending = computed(() => active.value && !['completed', 'failed', 'cancelled'].includes(active.value.status))
 let controller, retryTimer, generation = 0
+const apiFetch = createSessionTransport(fetch, () => typeof document === 'undefined' ? '' : document.cookie, () => clearSession('会话已失效，请重新登录。'))
+
+function clearSession(message = '') {
+  // 先停止订阅并改变 generation，旧账号的在途请求不能再更新新账号页面。
+  stop()
+  sessionUser.value = null
+  conversations.value = []
+  selected.value = ''; draft.value = ''; panel.value = false
+  oldPassword.value = ''; newPassword.value = ''; legacyConfirmed.value = false
+  authNotice.value = message
+}
+
+async function loadConversations() {
+  const token = generation
+  loading.value = true
+  try {
+    const rows = await (await checked(await apiFetch('/api/threads'))).json()
+    if (token !== generation) return
+    conversations.value = rows
+    loading.value = false
+    if (rows.length) await selectChat(rows[0].id)
+    else await newChat()
+  } catch (exc) { if (sessionUser.value) notice.value = `读取数据库对话失败：${exc.message}` }
+  finally { loading.value = false }
+}
+
+async function authenticate({ action, email, password }) {
+  if (authBusy.value) return
+  authBusy.value = true; authNotice.value = ''; notice.value = ''
+  try {
+    const response = await checked(await apiFetch(`/api/auth/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'default-login' ? {} : { email, password }) }))
+    sessionUser.value = await response.json()
+    await loadConversations()
+  } catch (exc) { authNotice.value = exc.message }
+  finally { authBusy.value = false }
+}
+
+async function logout() {
+  if (authBusy.value) return
+  authBusy.value = true
+  try {
+    await checked(await apiFetch('/api/auth/logout', { method: 'POST' }))
+    clearSession()
+  } catch (exc) { notice.value = `退出失败：${exc.message}` }
+  finally { authBusy.value = false }
+}
+
+async function changePassword() {
+  if (authBusy.value) return
+  authBusy.value = true
+  try {
+    await checked(await apiFetch('/api/auth/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: oldPassword.value, new_password: newPassword.value }) }))
+    oldPassword.value = ''; newPassword.value = ''
+    notice.value = '密码已修改，其他旧登录会话已失效。'
+  } catch (exc) { notice.value = exc.message }
+  finally { authBusy.value = false }
+}
+
+async function importLegacy() {
+  if (!sessionUser.value || !legacyConfirmed.value) return
+  try {
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null')
+    if (!Array.isArray(legacy?.conversations) || !legacy.conversations.length) { notice.value = '没有本机旧记录。'; return }
+    await checked(await apiFetch('/api/threads/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conversations: legacy.conversations }) }))
+    // 只有服务器确认成功才删旧副本；失败/无权限时保留本机数据。
+    localStorage.removeItem(LEGACY_KEY)
+    legacyConfirmed.value = false
+    await loadConversations()
+  } catch (exc) { notice.value = `旧记录迁移失败，已保留原数据：${exc.message}` }
+}
+
+onMounted(async () => {
+  try {
+    authOptions.value = await (await checked(await apiFetch('/api/auth/options'))).json()
+    const response = await apiFetch('/api/auth/me')
+    if (response.status === 401) return
+    sessionUser.value = await (await checked(response)).json()
+    await loadConversations()
+  } catch (exc) { authNotice.value = `恢复登录失败：${exc.message}` }
+  finally { authBusy.value = false }
+})
 
 function stop() {
   generation++
@@ -34,9 +123,9 @@ async function newChat() {
   loading.value = true
   notice.value = ''
   try {
-    const chat = await (await checked(await fetch('/api/threads', {
+    const chat = await (await checked(await apiFetch('/api/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: 'local-user' }),
+      body: JSON.stringify({}),
     }))).json()
     chat.messages = []
     conversations.value.unshift(chat)
@@ -70,13 +159,15 @@ async function selectChat(id) {
   notice.value = ''
   loading.value = true
   try {
-    const chat = hydrate(await (await checked(await fetch(`/api/threads/${encodeURIComponent(id)}`))).json())
+    const chat = hydrate(await (await checked(await apiFetch(`/api/threads/${encodeURIComponent(id)}`))).json())
     if (token !== generation) return
     const index = conversations.value.findIndex(c => c.id === id)
     if (index >= 0) conversations.value[index] = chat
   } catch (exc) { if (token === generation) notice.value = `读取对话失败：${exc.message}` }
   finally { if (token === generation) loading.value = false }
-  if (token === generation && active.value?.live && !active.value.ended) void subscribe(active.value)
+  if (token === generation && active.value?.live && !active.value.ended) {
+    void subscribe(active.value)
+  }
   scrollBottom()
 }
 function scrollBottom() {
@@ -155,6 +246,7 @@ function rememberTask(reply, data) {
     reply.blocks.push({ key: task.key, type: 'subagent', task })
   }
 }
+
 async function checked(response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
   return response
@@ -234,7 +326,7 @@ async function subscribe(reply) {
   try {
     const headers = { Accept: 'text/event-stream' }
     if (reply.cursor) headers['Last-Event-ID'] = reply.cursor
-    const response = await checked(await fetch(`/api/runs/${encodeURIComponent(reply.runId)}/stream`, { method: 'POST', headers, signal }))
+    const response = await checked(await apiFetch(`/api/runs/${encodeURIComponent(reply.runId)}/stream`, { method: 'POST', headers, signal }))
     reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
@@ -289,8 +381,8 @@ async function send() {
 
   scrollBottom()
   try {
-    const response = await checked(await fetch(`/api/threads/${encodeURIComponent(chat.id)}/runs`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: chat.user, message: content }),
+    const response = await checked(await apiFetch(`/api/threads/${encodeURIComponent(chat.id)}/runs`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: content }),
     }))
     const snapshot = await response.json()
     target.runId = snapshot.run_id
@@ -305,7 +397,7 @@ async function query() {
   if (!active.value?.runId) return
   try {
     const reply = active.value
-    reply.snapshot = await (await checked(await fetch(`/api/runs/${encodeURIComponent(reply.runId)}`))).json()
+    reply.snapshot = await (await checked(await apiFetch(`/api/runs/${encodeURIComponent(reply.runId)}`))).json()
 
   } catch (exc) { notice.value = exc.message }
 }
@@ -317,7 +409,7 @@ async function cancelRun() {
   cancellingRun.value = reply.runId
   notice.value = ''
   try {
-    const snapshot = await (await checked(await fetch(
+    const snapshot = await (await checked(await apiFetch(
       `/api/runs/${encodeURIComponent(reply.runId)}`, { method: 'DELETE' },
     ))).json()
     // 采用服务端实际状态，处理取消时任务已经完成的竞态。
@@ -332,38 +424,16 @@ async function cancelRun() {
     cancellingRun.value = ''
   }
 }
-onMounted(async () => {
-  loading.value = true
-  try {
-    // 迁移确认成功后才删除旧缓存。失败不清空，避免网络错误造成历史丢失。
-    let legacy = null
-    try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null') }
-    catch { notice.value = '旧浏览器记录暂时无法读取；数据库会话仍可使用。' }
-    if (Array.isArray(legacy?.conversations) && legacy.conversations.length) {
-      try {
-        await checked(await fetch('/api/threads/import', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: 'local-user', conversations: legacy.conversations }),
-        }))
-        try { localStorage.removeItem(LEGACY_KEY) } catch { /* 已确认落库，清理失败不影响读取。 */ }
-      } catch (exc) { notice.value = `旧记录迁移失败，已保留原数据：${exc.message}` }
-    }
-    const migrationNotice = notice.value
-    conversations.value = await (await checked(await fetch('/api/threads'))).json()
-    loading.value = false
-    if (conversations.value.length) await selectChat(conversations.value[0].id)
-    else await newChat()
-    if (migrationNotice) notice.value = migrationNotice
-  } catch (exc) { notice.value = `读取数据库对话失败：${exc.message}` }
-  finally { loading.value = false }
-})
 onBeforeUnmount(stop)
 </script>
 
 <template>
-  <div class="chat-shell">
+  <LoginForm v-if="!sessionUser" :busy="authBusy" :error="authNotice" :allow-default-login="authOptions.allow_default_login" :allow-registration="authOptions.allow_registration" @authenticate="authenticate" />
+  <div v-else class="chat-shell">
     <aside class="sidebar">
       <div class="brand">◈ Mini DeerFlow</div>
+      <div class="account"><span :title="sessionUser.email">{{ sessionUser.email }}</span><button @click="logout">退出</button></div>
+      <details class="account-settings"><summary>账号设置</summary><form v-if="sessionUser.id !== 'local-user'" @submit.prevent="changePassword"><input v-model="oldPassword" type="password" autocomplete="current-password" placeholder="当前密码" required><input v-model="newPassword" type="password" autocomplete="new-password" placeholder="新密码（至少6字符）" required minlength="6" maxlength="1024"><button>修改密码</button></form><label><input v-model="legacyConfirmed" type="checkbox">确认本机旧记录属于当前账号</label><button :disabled="!legacyConfirmed" @click="importLegacy">导入本机旧记录</button></details>
       <button class="primary" @click="newChat" :disabled="sending || loading">＋ 新对话</button>
       <div class="conversation-heading">对话记录 <span>{{ conversations.length }}</span></div>
       <nav class="conversation-list" aria-label="对话记录">
@@ -419,6 +489,12 @@ onBeforeUnmount(stop)
 </template>
 
 <style scoped>
+.account { display: flex; gap: 8px; align-items: center; font-size: 11px; }
+.account span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account button { padding: 5px 8px; }
+.account-settings { font-size: 10px; flex-shrink: 0; }
+.account-settings form input { display: block; width: 100%; box-sizing: border-box; padding: 7px; margin: 6px 0; border: 1px solid #d4dfce; border-radius: 5px; }
+.account-settings label { display: block; margin: 8px 0; }
 .debug-panel pre { max-height: none; }
 .sidebar { overflow: hidden; }
 .sidebar > .brand, .sidebar > button, .sidebar > .hint { flex-shrink: 0; }

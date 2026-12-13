@@ -1,5 +1,17 @@
 # Teacher 教学实现
 
+用户指定扩展：密码最少6位；auth.allow_default_login 控制固定 local-user 默认
+登录，JWT 带 mode=default，关闭后旧默认令牌拒绝。不创建/迁移用户，不让请求
+选择任意身份；继续校验 Cookie/CSRF/owner。模板默认关闭，本地配置可明确开启。
+
+阶段12第一课：app/auth 管密码/JWT/Cookie认证，routers/auth.py 提供公开注册与
+登录、受保护 me/logout/change-password。UserStore 与 Run/Thread 共用存储配置，
+_init_auth 在存储后初始化；不从 body/query/header 自报身份，不提供匿名回退。
+Thread/Run/SSE/取消都取 request.state.user 并检查 owner；后台只传可信 UUID。
+auth 为启动快照；JWT 密钥只在工作根 auth/jwt_secret，不读取或提交真实密钥。
+旧 local-user 数据不自动接管；导入旧记录去重后剔除服务器引用。memory 模式
+也登记线程归属，防止同 checkpoint 混用。详见 docs/stage-12-trusted-identity.md。
+
 Windows CLI 通过 app.gateway.event_loop:create_event_loop 显式选择 Selector，
 兼容新版 Uvicorn 的 loop_factory；不能仅设置全局 policy 依赖 reload 行为。
 

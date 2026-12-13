@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { computed, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage.js'
 import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks.js'
+import { createSessionTransport } from './session.js'
 
 // 执行 App 的真实存储/重建逻辑，不复制一份简化实现；DOM 生命周期由测试注入。
 const source = readFileSync(new URL('./App.vue', import.meta.url), 'utf8')
@@ -19,11 +20,16 @@ const events = [
 function reply() {
   return { role: 'assistant', content: '', reasoning: '', blocks: [], events: [], status: 'completed', runId: 'r', live: false, storedEvents: structuredClone(events) }
 }
-function mount({ legacy = null, importFails = false, storageFails = false } = {}) {
+function mount({ legacy = null, importFails = false, storageFails = false, authenticated = true, allowDefaultLogin = false } = {}) {
   let boot, removed = false
   const urls = []
-  const fetch = async (url) => {
+  const requests = []
+  const fetch = async (url, options) => {
     urls.push(url)
+    requests.push({ url, options })
+    if (url === '/api/auth/options') return new Response(JSON.stringify({ allow_default_login: allowDefaultLogin, allow_registration: true }))
+    if (url === '/api/auth/default-login') return new Response(JSON.stringify({ id: 'local-user', email: 'local-user' }))
+    if (url === '/api/auth/me') return new Response(JSON.stringify(authenticated ? { id: 'u', email: 'u@example.com' } : {}), { status: authenticated ? 200 : 401 })
     if (url.endsWith('/import')) return new Response(importFails ? 'unavailable' : '{}', { status: importFails ? 503 : 200 })
     return new Response(JSON.stringify(url === '/api/threads'
       ? [{ id: 't', title: '数据库对话', user: 'local-user' }]
@@ -34,10 +40,10 @@ function mount({ legacy = null, importFails = false, storageFails = false } = {}
     removeItem() { removed = true },
     setItem() { assert.fail('不得再写入浏览器存储') },
   }
-  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'applyTaskEvent', 'interruptUnfinishedTasks', 'hasSubtask', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice}')(
-    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, applyTaskEvent, interruptUnfinishedTasks, hasSubtask, { randomUUID }, fetch, storage,
+  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'applyTaskEvent', 'interruptUnfinishedTasks', 'hasSubtask', 'createSessionTransport', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice, importLegacy, legacyConfirmed, sessionUser, clearSession, authenticate, authOptions}')(
+    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, applyTaskEvent, interruptUnfinishedTasks, hasSubtask, createSessionTransport, { randomUUID }, fetch, storage,
   )
-  return { app, boot: () => boot(), urls, removed: () => removed }
+  return { app, boot: () => boot(), urls, requests, removed: () => removed }
 }
 
 test('子任务事件刷新恢复、重复帧去重，卡片用量不重复加入主回答', () => {
@@ -99,6 +105,10 @@ test('数据库事件重建正文、工具、用量，重复帧不再拼接内�
 test('迁移确认后才删除旧记录，并从 API 加载会话', async () => {
   const state = mount({ legacy: { conversations: [{ id: 'old', messages: [] }] } })
   await state.boot()
+  assert.equal(state.removed(), false)
+  assert.equal(state.urls.some(url => url.endsWith('/import')), false)
+  state.app.legacyConfirmed.value = true
+  await state.app.importLegacy()
   assert.equal(state.removed(), true)
   assert.equal(state.app.conversations.value[0].title, '数据库对话')
   assert.equal(state.app.conversations.value[0].messages[0].finalContent, '答案为 5')
@@ -107,6 +117,8 @@ test('迁移确认后才删除旧记录，并从 API 加载会话', async () => 
 test('迁移失败保留旧记录，同时仍可读取数据库', async () => {
   const state = mount({ legacy: { conversations: [{ id: 'old', messages: [] }] }, importFails: true })
   await state.boot()
+  state.app.legacyConfirmed.value = true
+  await state.app.importLegacy()
   assert.equal(state.removed(), false)
   assert.match(state.app.notice.value, /迁移失败/)
   assert.equal(state.app.conversations.value.length, 1)
@@ -116,6 +128,29 @@ test('浏览器存储不可用时不影响数据库对话', async () => {
   const state = mount({ storageFails: true })
   await state.boot()
   assert.equal(state.app.conversations.value[0].id, 't')
+})
+
+test('未登录不加载私有对话，退出清理已加载账号数据', async () => {
+  const anonymous = mount({ authenticated: false })
+  await anonymous.boot()
+  assert.deepEqual(anonymous.urls, ['/api/auth/options', '/api/auth/me'])
+  assert.equal(anonymous.app.conversations.value.length, 0)
+  const signedIn = mount()
+  await signedIn.boot()
+  assert.equal(signedIn.app.sessionUser.value.id, 'u')
+  signedIn.app.clearSession()
+  assert.equal(signedIn.app.sessionUser.value, null)
+  assert.equal(signedIn.app.conversations.value.length, 0)
+})
+
+test('默认账号使用服务端开关，不提交邮箱密码或可选身份', async () => {
+  const state = mount({ authenticated: false, allowDefaultLogin: true })
+  await state.boot()
+  assert.equal(state.app.authOptions.value.allow_default_login, true)
+  await state.app.authenticate({ action: 'default-login' })
+  const request = state.requests.find(r => r.url === '/api/auth/default-login')
+  assert.deepEqual(JSON.parse(request.options.body), {})
+  assert.equal(state.app.sessionUser.value.id, 'local-user')
 })
 
 test('没有活跃生产者的旧回答保留部分内容并显示中断', () => {

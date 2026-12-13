@@ -4,6 +4,12 @@
 
 ## 当前状态
 
+第十二阶段第一课已同步：[可信身份与资源所有权](docs/stage-12-trusted-identity.md)。
+需登录后访问私有对话，前端已接入账号会话和 CSRF；不再传入客户端 user_id。
+首次注册只拥有新账号数据，旧 local-user 对话保留原归属，不会自动转移。
+密码最少 6 位；可配置 auth.allow_default_login 开启固定 local-user 默认登录，
+直接访问其旧数据，不做归属迁移。本地已开启，修改后重启生效。
+
 第十一阶段 MCP 已同步：[普通工具接入讲义](docs/stage-11-mcp-execution.md)。
 包含工具发现、按用户与会话复用连接、同步/异步调用、取消排空和 Windows 兼容。
 默认不启用外部服务，按 config.example.yaml 的 mcp 示例配置后重启。

@@ -30,6 +30,7 @@ class ReloadingAgentRuntime:
         with self._lock:
             config = load_config()
             restart = (
+                config.auth.model_dump(),
                 config.mcp.model_dump(),
                 config.subagents.model_dump(),
                 config.skills.model_dump(),
@@ -38,6 +39,7 @@ class ReloadingAgentRuntime:
                 config.model.model_dump(),
             )
             expected = (
+                self._startup.auth.model_dump(),
                 self._startup.mcp.model_dump(),
                 self._startup.subagents.model_dump(),
                 self._startup.skills.model_dump(),
@@ -47,13 +49,14 @@ class ReloadingAgentRuntime:
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "database/model/sandbox/skills/subagents/mcp 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox/skills/subagents/mcp/auth 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录、host bash 开关和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
                 update={
+                    "auth": self._startup.auth,
                     "mcp": self._startup.mcp,
                     "subagents": self._startup.subagents,
                     "skills": self._startup.skills,

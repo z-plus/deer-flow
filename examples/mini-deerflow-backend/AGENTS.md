@@ -1,5 +1,15 @@
 # Mini DeerFlow 作业约定
 
+阶段12第一课已同步：HTTP 默认认证，无客户端 user_id 或匿名回退。身份由
+JWT Cookie 验签和 UserStore 状态/版本确认，再做 Thread/Run/SSE 的 owner 检查。
+账号复用统一数据库；auth 为启动快照。密钥只保存工作根 auth/jwt_secret，
+不可输出或提交。前端自动恢复 Cookie 会话，写请求附 CSRF，退出清空私有状态。
+旧 local-user 数据不自动转移；本机旧记录仅明确确认后导入，并清除服务器引用。
+详见 docs/stage-12-trusted-identity.md；长期记忆尚未接入。
+用户指定扩展：密码最少6位；allow_default_login 可显式签发固定 local-user
+默认会话（mode=default），不创建用户行、不迁移数据，不允许模型选择其他身份。
+模板默认关闭，关闭后旧默认令牌也拒绝；此开关不取消后续 Cookie/CSRF/owner 校验。
+
 第十一阶段普通 MCP 已从 Teacher 同步：mcp/config.py 校验、client.py 转换参数、
 runtime.py 负责发现与身份会话。Gateway 在 MCP 后注册子运行时与 Manager，
 退出时先排空执行，再关闭 MCP。SDK 上下文在同一 owner Task 内创建和退出。

@@ -101,13 +101,14 @@ def test_history_refresh_during_completion_uses_terminal_evidence():
 
             storage.conversations.events = gated_events
             request = SimpleNamespace(
+                state=SimpleNamespace(user=SimpleNamespace(id="u")),
                 app=SimpleNamespace(
                     state=SimpleNamespace(
                         conversation_store=storage.conversations, run_manager=manager
                     )
-                )
+                ),
             )
-            reading = asyncio.create_task(get_thread("t", request, user_id="u"))
+            reading = asyncio.create_task(get_thread("t", request))
             await entered.wait()  # detail 已读 running，但还没读事件。
             assert (await manager.get_run(created.run_id)).status == RunStatus.RUNNING
             finish.set()

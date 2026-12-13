@@ -25,6 +25,7 @@ class Storage:
     run_store: RunStore
     checkpointer: object
     conversations: object | None = None
+    users: object | None = None
 
 
 def postgres_urls(raw: str):
@@ -62,9 +63,11 @@ async def open_storage(config: DatabaseConfig):
     stack = AsyncExitStack()
     try:
         if config.backend == "memory":
+            from .users import MemoryUserStore
+
             store = MemoryRunStore()
             stack.push_async_callback(store.aclose)
-            yield Storage(store, InMemorySaver())
+            yield Storage(store, InMemorySaver(), users=MemoryUserStore())
             return
 
         from sqlalchemy import event
@@ -73,6 +76,7 @@ async def open_storage(config: DatabaseConfig):
 
         # 导入模型后再 create_all，确保会话和事件表也进入同一 metadata。
         from .conversations import ConversationStore
+        from .users import UserStore
 
         if config.backend == "sqlite":
             import aiosqlite
@@ -152,7 +156,12 @@ async def open_storage(config: DatabaseConfig):
             await saver.setup()
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         store = SqlRunStore(sessions, dialect=config.backend)
-        yield Storage(store, saver, ConversationStore(sessions, dialect=config.backend))
+        yield Storage(
+            store,
+            saver,
+            ConversationStore(sessions, dialect=config.backend),
+            UserStore(sessions),
+        )
     finally:
         # await 关闭必须真正完成；取消等待并不等于连接已归还或线程已结束。
         await drain_close(stack.aclose())

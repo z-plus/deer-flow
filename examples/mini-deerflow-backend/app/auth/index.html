@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini DeerFlow Backend · 可信身份</title>
+<style>
+body{font:15px/1.7 system-ui;background:#f4f7f1;color:#263e30;max-width:900px;margin:40px auto;padding:0 20px}section{background:white;padding:24px;border:1px solid #dce5d7;border-radius:14px;margin:20px 0}input,textarea,button,select{font:inherit;padding:10px;border:1px solid #cddbc7;border-radius:7px;box-sizing:border-box}input,textarea{display:block;width:100%;margin:10px 0}button{cursor:pointer;background:#e5efdf;margin-right:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#71836c}#notice{color:#a44231}header{display:flex;justify-content:space-between;align-items:center}[hidden]{display:none!important}
+</style>
+<h1>Mini DeerFlow Backend</h1><p>第十二阶段：登录身份由服务器确认，Thread、Run 和 MCP 继承同一归属。</p>
+<p id="notice" role="alert"></p>
+<section id="login"><h2>本地账号</h2><form id="credentials"><label>邮箱<input id="email" type="email" autocomplete="username" required maxlength="254"></label><label>密码（至少6个字符）<input id="password" type="password" autocomplete="current-password" required minlength="6" maxlength="1024"></label><button name="action" value="login">登录</button><button id="register" name="action" value="register">注册普通账号</button></form><button id="default-login" type="button" hidden>使用默认账号 local-user 登录</button><small>JWT 只存 HttpOnly Cookie，不存浏览器 localStorage。已有 local-user 数据不会自动转给新账号。</small></section>
+<section id="workspace" hidden><header><strong id="who"></strong><button id="logout">退出</button></header><p><select id="threads" aria-label="对话"></select><button id="new">新建对话</button></p><form id="message-form"><textarea id="message" rows="3" placeholder="发送给 Agent" required></textarea><button id="send">发送</button><button id="cancel" type="button" hidden>停止 Run</button></form><pre id="output"></pre><details><summary>修改密码</summary><form id="change"><input id="old-password" type="password" placeholder="当前密码" autocomplete="current-password" required><input id="new-password" type="password" placeholder="新密码，至少6个字符" autocomplete="new-password" minlength="6" required><button>修改密码</button></form></details></section>
+<script>
+// 完整例：注册/登录写 Cookie → /me 恢复身份 → 创建 thread → 发送 run → 订阅 SSE。
+// 只用 textContent 展示服务端内容；不把模型、邮箱或错误文本作为 HTML 执行。
+const el=id=>document.getElementById(id)
+let user=null, runId='', controller=null, generation=0, authBusy=false
+const csrf=()=>decodeURIComponent(document.cookie.split('; ').find(x=>x.startsWith('csrf_token='))?.split('=').slice(1).join('=')||'')
+function reset(){generation++;controller?.abort();user=null;runId='';el('login').hidden=false;el('workspace').hidden=true;el('threads').replaceChildren();el('output').textContent='';el('cancel').hidden=true;el('send').disabled=false;el('password').value='';el('change').reset();el('message').value=''}
+async function api(path,options={}){
+ const headers={...options.headers};if(options.body)headers['Content-Type']='application/json'
+ if(options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrf()
+ const response=await fetch(path,{...options,headers,credentials:'same-origin'})
+ if(!response.ok){if(response.status===401)reset();const body=await response.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:JSON.stringify(body.detail||response.status))}
+ return response
+}
+async function list(){const token=generation;const rows=await(await api('/api/threads')).json();if(token!==generation)return;el('threads').replaceChildren(...rows.map(t=>{const option=document.createElement('option');option.value=t.id;option.textContent=t.title;return option}))}
+async function ready(){const token=generation;const restored=await(await api('/api/auth/me')).json();if(token!==generation)return;user=restored;el('change').parentElement.hidden=user.id==='local-user';el('who').textContent=user.email;el('login').hidden=true;el('workspace').hidden=false;await list()}
+async function protect(action){try{el('notice').textContent='';await action()}catch(e){if(e.name!=='AbortError')el('notice').textContent=e.message}}
+// 登录、改密、退出串行化，防止迟到的 Set-Cookie 把已退出的会话重新写回。
+async function authAction(action){if(authBusy)return;authBusy=true;try{await protect(action)}finally{authBusy=false}}
+el('credentials').onsubmit=e=>{e.preventDefault();authAction(async()=>{await api('/api/auth/'+(e.submitter?.value||'login'),{method:'POST',body:JSON.stringify({email:el('email').value,password:el('password').value})});el('password').value='';await ready()})}
+el('default-login').onclick=()=>authAction(async()=>{await api('/api/auth/default-login',{method:'POST',body:'{}'});await ready()})
+el('logout').onclick=()=>authAction(async()=>{await api('/api/auth/logout',{method:'POST'});reset()})
+el('new').onclick=()=>protect(async()=>{const t=await(await api('/api/threads',{method:'POST',body:'{}'})).json();await list();el('threads').value=t.id;el('output').textContent=''})
+el('threads').onchange=()=>protect(async()=>{const t=await(await api('/api/threads/'+encodeURIComponent(el('threads').value))).json();el('output').textContent=t.messages.map(m=>`${m.role}: ${m.content||m.finalContent||''}`).join('\n\n')})
+el('cancel').onclick=()=>protect(async()=>{if(runId)await api('/api/runs/'+encodeURIComponent(runId),{method:'DELETE'})})
+el('change').onsubmit=e=>{e.preventDefault();authAction(async()=>{await api('/api/auth/change-password',{method:'POST',body:JSON.stringify({current_password:el('old-password').value,new_password:el('new-password').value})});el('change').reset();el('notice').textContent='已修改密码，其他旧会话已失效。'})}
+el('message-form').onsubmit=e=>{e.preventDefault();protect(async()=>{
+ if(!el('threads').value)throw Error('请先创建对话')
+ const ownGeneration=generation;el('send').disabled=true
+ try{
+  const run=await(await api('/api/threads/'+encodeURIComponent(el('threads').value)+'/runs',{method:'POST',body:JSON.stringify({message:el('message').value})})).json()
+  if(ownGeneration!==generation)return
+  runId=run.run_id;el('cancel').hidden=false;el('output').textContent='';controller=new AbortController()
+  const response=await api('/api/runs/'+encodeURIComponent(runId)+'/stream',{method:'POST',signal:controller.signal})
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer=''
+  try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true}).replaceAll('\r\n','\n');let end;while((end=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);if(ownGeneration!==generation)return;const name=frame.split('\n').find(x=>x.startsWith('event:'))?.slice(6).trim();const data=frame.split('\n').filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trim()).join('\n');if(!data)continue;const payload=JSON.parse(data);if(name==='message'&&typeof payload.content==='string')el('output').textContent+=payload.content;if(name==='status')el('notice').textContent=payload.error||payload.status}}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+ }finally{if(ownGeneration===generation){el('send').disabled=false;el('cancel').hidden=true;runId=''}}
+})}
+protect(async()=>{const options=await(await api('/api/auth/options')).json();el('default-login').hidden=!options.allow_default_login;el('register').hidden=!options.allow_registration;try{await ready()}catch(e){if(user)throw e;reset()}})
+</script></html>

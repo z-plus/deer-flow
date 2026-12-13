@@ -1,5 +1,12 @@
 # Vue 调试台
 
+已接入可信账号：启动后先恢复 Cookie 会话，未登录显示登录/注册；支持改密、
+退出，401 清理私有消息和订阅。JWT 只由 HttpOnly Cookie 管理，不落 localStorage。
+所有写请求自动携带 CSRF。旧浏览器记录不自动迁移，需在账号设置中确认归属。
+Vite 代理保留 Host，以便后端同源校验；后端也必须升级并 uv sync 后重启。
+密码最少6位；登录页通过 /api/auth/options 获取开关。allow_default_login 开启后
+显示“使用默认账号 local-user 登录”，无需邮箱密码，直接复用其旧数据归属。
+
 子任务卡片接收 `custom` 中的 task 生命周期事件，展示角色、模型、状态、步骤、
 工具结果、最终结果和累计用量。刷新时从数据库事件重建；重复步骤只显示一次，
 旧 running 不覆盖终态。子任务用量快照直接替换，不再次加进会话总 Token。
@@ -8,7 +15,7 @@
 
 当前对话列表、标题和消息从数据库 API 加载，新数据不再写入 localStorage。
 刷新恢复优先采用已保存的终态事件，避免旧 running 快照误报为执行中断。
-旧版本浏览器记录会一次性迁移，确认成功后删除旧键；失败保留并提示。
+旧版本浏览器记录由用户确认归属后手动迁移，服务端确认成功才删除旧键；失败保留并提示。
 Gateway 需配置 database.backend 为 sqlite/postgres。详情见
 [`../docs/stage-08-conversations.md`](../docs/stage-08-conversations.md)。
 

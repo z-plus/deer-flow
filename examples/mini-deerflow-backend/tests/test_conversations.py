@@ -17,6 +17,16 @@ class Model(FakeMessagesListChatModel):
         return self
 
 
+async def authenticate(client, *, restart=False):
+    endpoint = "login" if restart else "register"
+    response = await client.post(
+        f"/api/auth/{endpoint}",
+        json={"email": "conversation@example.com", "password": "conversation-password"},
+    )
+    assert response.status_code in (200, 201)
+    client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
+
+
 def test_conversations_events_import_and_restart(monkeypatch):
     gateway = import_module("app.gateway.app")
     runtime = import_module(gateway.ReloadingAgentRuntime.__module__)
@@ -64,6 +74,7 @@ def test_conversations_events_import_and_restart(monkeypatch):
                 async with httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client:
+                    await authenticate(client)
                     assert (await client.get("/api/threads")).json() == []
                     created = await client.post("/api/threads", json={})
                     assert created.status_code == 201
@@ -90,13 +101,13 @@ def test_conversations_events_import_and_restart(monkeypatch):
                     assert events[-1]["event"] == "end"
                     assert (
                         await client.get(f"/api/threads/{thread_id}?user_id=other")
-                    ).status_code == 404
+                    ).status_code == 200  # query user_id 不能切换已认证身份。
                     assert (
                         await client.post(
                             f"/api/threads/{thread_id}/runs",
                             json={"message": "other", "user_id": "other"},
                         )
-                    ).status_code == 403
+                    ).status_code == 422  # 请求体不再接受自报 user_id。
                     # 相同旧快照导入两次，不重复历史，也不覆盖已落库的轮次。
                     legacy = {
                         "conversations": [
@@ -159,6 +170,7 @@ def test_conversations_events_import_and_restart(monkeypatch):
                 async with httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client:
+                    await authenticate(client, restart=True)
                     assert len((await client.get("/api/threads")).json()) == 2
                     detail = (await client.get(f"/api/threads/{thread_id}")).json()
                     assert detail["messages"][-1]["storedEvents"] == events
@@ -193,6 +205,7 @@ def test_memory_mode_does_not_pretend_to_persist_conversations(monkeypatch):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
+                await authenticate(client)
                 assert (await client.get("/api/threads")).status_code == 503
 
     asyncio.run(run())

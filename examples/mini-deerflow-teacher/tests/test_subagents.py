@@ -305,9 +305,17 @@ def test_gateway_stream_delegates_and_closes_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(gateway, "create_chat_model", lambda **kwargs: models.pop(0))
     app = gateway.create_app()
     with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/auth/register",
+                json={"email": "subagent@example.com", "password": "subagent-password"},
+            ).status_code
+            == 201
+        )
+        client.headers["X-CSRF-Token"] = client.cookies["csrf_token"]
         response = client.post(
             "/api/threads/http-thread/stream",
-            json={"message": "分析任务", "user_id": "u"},
+            json={"message": "分析任务"},
         )
         assert response.status_code == 200
         assert "汇总结果" in response.text

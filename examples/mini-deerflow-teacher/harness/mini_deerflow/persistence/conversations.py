@@ -123,7 +123,12 @@ class ConversationStore:
                     # 部署新服务后旧前端可能已产生数据库轮次，迁入旧快照时
                     # 跳过相同 runId 的回答及其前一条用户消息，防止重复展示。
                     row.legacy_messages = [
-                        message
+                        # 去重之后才删除客户端服务器引用，兼顾迁移幂等与授权。
+                        {
+                            key: value
+                            for key, value in message.items()
+                            if key not in {"runId", "storedEvents", "cursor", "live"}
+                        }
                         for i, message in enumerate(messages)
                         if message.get("runId") not in existing
                         and not (

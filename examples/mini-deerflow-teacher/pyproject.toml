@@ -9,6 +9,8 @@ description = "A guided, from-scratch DeerFlow backend learning project"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "bcrypt>=4.0,<6",
+    "pyjwt>=2.10,<3",
     "langchain-mcp-adapters>=0.2.1,<0.3",
     "mcp>=1.26,<2",
     "python-dotenv>=1.0",
@@ -35,4 +37,8 @@ testpaths = ["tests"]
 pythonpath = ["harness", "."]
 
 [tool.setuptools.packages.find]
-where = ["harness"]
+where = ["harness", "."]
+include = ["mini_deerflow*", "app*"]
+
+[tool.setuptools.package-data]
+"app.auth" = ["*.html"]

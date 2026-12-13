@@ -6,7 +6,11 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from app.routers import runs, threads
+from app.routers import runs, threads, auth
+from app.auth.middleware import IdentityMiddleware
+from app.auth.service import AuthService, load_secret
+from mini_deerflow.persistence.users import MemoryUserStore
+import asyncio
 from mini_deerflow.skills.catalog import SkillCatalog
 from mini_deerflow.streaming.database import DatabaseStreamBridge
 from mini_deerflow.agents import make_lead_agent
@@ -47,6 +51,24 @@ async def _init_storage(app: FastAPI, stack: AsyncExitStack):
     app.state.checkpointer = storage.checkpointer
     app.state.run_store = storage.run_store
     app.state.conversation_store = storage.conversations
+    app.state.user_store = getattr(storage, "users", None)
+
+
+async def _init_auth(app: FastAPI):
+    """借用统一存储创建身份服务；密钥和 bcrypt 放入线程池，避免阻塞循环。
+
+    HTTP 用户由验证后的 JWT 和数据库状态确认；不是模型/请求体声明的身份。
+    密钥保存工作根目录 auth/jwt_secret，不写入配置文件或 checkpoint。
+    """
+    users = (
+        app.state.user_store if app.state.user_store is not None else MemoryUserStore()
+    )
+    secret_path = (
+        Path(app.state.config.sandbox.base_dir).expanduser() / "auth" / "jwt_secret"
+    )
+    secret = await asyncio.to_thread(load_secret, secret_path)
+    app.state.auth = AuthService(users, app.state.config.auth, secret)
+    await app.state.auth.prepare()
 
 
 def _init_stream_bridge(app: FastAPI, stack: AsyncExitStack):
@@ -174,6 +196,7 @@ async def lifespan(app: FastAPI):
     # 初始化顺序仍决定后进先出的退出顺序，不能因为封装就随意调换调用。
     async with AsyncExitStack() as stack:
         await _init_storage(app, stack)
+        await _init_auth(app)
         _init_stream_bridge(app, stack)
         _init_sandbox(app, stack)
         tools = _init_agent_dependencies(app)
@@ -190,6 +213,27 @@ def create_app() -> FastAPI:
     """创建并配置 FastAPI Gateway；运行时对象由 lifespan 初始化。"""
 
     app = FastAPI(title="Mini DeerFlow Backend", lifespan=lifespan)
+    app.add_middleware(IdentityMiddleware)
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse, FileResponse
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc):
+        # 只返回字段位置/类型/原因，不能回显密码等验证失败的原始输入。
+        return JSONResponse(
+            {
+                "detail": [
+                    {k: e[k] for k in ("loc", "msg", "type")} for e in exc.errors()
+                ]
+            },
+            status_code=422,
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def auth_page():
+        return FileResponse(Path(__file__).resolve().parents[1] / "auth" / "index.html")
+
+    app.include_router(auth.router)
     # 与 DeerFlow 一致：直接挂载各路由模块公开的 router 对象。
     app.include_router(runs.router)
     app.include_router(threads.router)

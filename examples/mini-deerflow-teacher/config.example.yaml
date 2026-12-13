@@ -55,3 +55,9 @@ mcp:
   #     transport: stdio
   #     command: python
   #     args: ["-m", "mini_deerflow.mcp.demo_server"]
+auth:
+  allow_default_login: false # 开启后登录页允许无密码进入固定 local-user，共用该身份原有数据
+  allow_registration: true # 只创建普通账号，不自动接管 local-user 历史数据
+  token_expiry_days: 7 # JWT 有效期，修改后重启；签名密钥单独持久化，不写这里
+  login_attempts: 10 # 同一对端窗口内注册/登录/改密的合计次数，含成功请求
+  login_window_seconds: 60 # 单进程限流窗口，秒；不是分布式限流

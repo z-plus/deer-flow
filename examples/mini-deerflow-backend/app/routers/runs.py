@@ -15,7 +15,8 @@ from mini_deerflow.runtime import (
     RunStatus,
 )
 from mini_deerflow.streaming.base import END_SENTINEL, HEARTBEAT_SENTINEL, StreamGap
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
+from app.auth.middleware import current_user, owned_run
 from starlette.responses import StreamingResponse
 
 from app.gateway.deps import get_run_manager
@@ -27,12 +28,12 @@ router = APIRouter(prefix="/api", tags=["runs"])
 class CreateRunRequest(BaseModel):
     """创建异步 Run 的请求。
 
-    Pydantic 在进入路由函数前完成基本校验，因此空字符串 user_id 会直接
-    得到 422；纯空格 message 则由 RunManager 的业务校验处理。
+    只接收模型任务输入；user_id 由认证中间件确认，客户端额外自报会得到
+    422。纯空格 message 仍交给 RunManager 的业务校验处理。
     """
 
+    model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1)
-    user_id: str = Field(default="local-user", min_length=1)
 
 
 class RunResponse(BaseModel):
@@ -70,7 +71,7 @@ async def create_run(
     try:
         snapshot = await manager.create_run(
             thread_id=thread_id,
-            user_id=body.user_id,
+            user_id=current_user(request).id,
             message=body.message,
         )
     except ValueError as e:
@@ -84,11 +85,7 @@ async def create_run(
 async def get_run(run_id: str, request: Request) -> RunResponse:
     """查询 lifespan 中共享 RunManager 保存的 Run的状态。"""
 
-    manager = get_run_manager(request)
-    try:
-        snapshot = await manager.get_run(run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    snapshot = await owned_run(request, run_id)
     return RunResponse.from_snapshot(snapshot)
 
 
@@ -110,7 +107,7 @@ async def create_stream_run(
     try:
         snapshot = await manager.create_run(
             thread_id=thread_id,
-            user_id=body.user_id,
+            user_id=current_user(request).id,
             message=body.message,
         )
     except ValueError as e:
@@ -161,7 +158,7 @@ async def stream_run(
     manager = get_run_manager(request)
     if run_id:
         try:
-            await manager.get_run(run_id)
+            await owned_run(request, run_id)
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -203,6 +200,7 @@ async def cancel_run(run_id: str, request: Request) -> RunResponse:
     取消正在运行的run的后台任务
     """
     manager = get_run_manager(request)
+    await owned_run(request, run_id)
     try:
         snapshot = await manager.cancel_run(run_id)
     except RunNotFoundError as exc:
