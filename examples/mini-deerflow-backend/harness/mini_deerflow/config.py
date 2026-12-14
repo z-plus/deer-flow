@@ -118,7 +118,22 @@ class MCPConfig(BaseModel):
     )  # 已初始化和初始化中的身份会话共同计数。
 
 
+class ToolApprovalConfig(Settings):
+    # 仅可信操作员配置只读例外；未知工具（含未分类 MCP）默认要求人工确认。
+    read_only_tools: list[str] = Field(
+        default_factory=lambda: [
+            "add",
+            "multiply",
+            "division",
+            "read_file",
+            "ls",
+            "glob",
+        ]
+    )
+
+
 class AppConfig(Settings):
+    tool_approval: ToolApprovalConfig = Field(default_factory=ToolApprovalConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     # 整组 MCP 和其他模块一起解析、缓存、深拷贝；运行对象/锁不进入配置模型。
     mcp: MCPConfig = Field(default_factory=MCPConfig)

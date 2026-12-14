@@ -1,5 +1,12 @@
 # Mini DeerFlow 作业约定
 
+主工具审批仅在 make_lead_agent 安装，子图 _build_middleware 默认不安装。
+RunManager 创建 ApprovalHandle 注入主 context，request/auto 模式固定到本次运行；
+只读例外由 tool_approval 配置，task 明确不审批。ApprovalService 先发布决定再唤醒，
+绑定准确参数副本/fingerprint 与 owner。waiting_approval 保持活跃，不发 completed/end；
+停止/关闭时取消等待并排空。仅当前进程可决定，重启不重放业务，历史卡片失效。
+原 Skills、审计、路径、读后写、预算保护保留，详见 docs/main-tool-approval.md。
+
 阶段12第一课已同步：HTTP 默认认证，无客户端 user_id 或匿名回退。身份由
 JWT Cookie 验签和 UserStore 状态/版本确认，再做 Thread/Run/SSE 的 owner 检查。
 账号复用统一数据库；auth 为启动快照。密钥只保存工作根 auth/jwt_secret，

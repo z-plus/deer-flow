@@ -18,6 +18,9 @@ from mini_deerflow.streaming.base import END_SENTINEL, HEARTBEAT_SENTINEL, Strea
 from pydantic import BaseModel, Field, ConfigDict
 from app.auth.middleware import current_user, owned_run
 from starlette.responses import StreamingResponse
+from typing import Literal
+from mini_deerflow.runtime.approvals import ApprovalConflict
+from mini_deerflow.runtime.runs import RunBusyError
 
 from app.gateway.deps import get_run_manager
 
@@ -34,6 +37,36 @@ class CreateRunRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1)
+    approval_mode: Literal["request", "auto"] = "request"
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "reject"]
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
+@router.get("/runs/{run_id}/approvals")
+async def get_approvals(run_id: str, request: Request):
+    await owned_run(request, run_id)
+    return get_run_manager(request).approvals.snapshot(run_id, current_user(request).id)
+
+
+@router.post("/runs/{run_id}/approvals/{approval_id}")
+async def decide_approval(
+    run_id: str, approval_id: str, body: ApprovalDecision, request: Request
+):
+    await owned_run(request, run_id)
+    try:
+        return await get_run_manager(request).approvals.decide(
+            run_id,
+            current_user(request).id,
+            approval_id,
+            body.decision,
+            body.fingerprint,
+        )
+    except ApprovalConflict as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 class RunResponse(BaseModel):
@@ -73,7 +106,10 @@ async def create_run(
             thread_id=thread_id,
             user_id=current_user(request).id,
             message=body.message,
+            approval_mode=body.approval_mode,
         )
+    except RunBusyError as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except PermissionError as e:
@@ -109,7 +145,10 @@ async def create_stream_run(
             thread_id=thread_id,
             user_id=current_user(request).id,
             message=body.message,
+            approval_mode=body.approval_mode,
         )
+    except RunBusyError as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except PermissionError as e:

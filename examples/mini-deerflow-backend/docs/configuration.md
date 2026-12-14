@@ -1,5 +1,9 @@
 # 统一配置、缓存与按 Run 动态加载
 
+主工具审批：tool_approval.read_only_tools 配置只读例外，未知注册工具/MCP 默认
+需要审批。每次 Run 的 approval_mode=request/auto 由创建请求固定；子 Agent
+不接入本轮审批。流程与生命周期见 [工具审批讲义](main-tool-approval.md)。
+
 auth 为启动快照：allow_registration、token_expiry_days、login_attempts、
 login_window_seconds。没有匿名认证回退开关；签名密钥不在 YAML，保存在
 sandbox.base_dir/auth/jwt_secret。详见 [身份讲义](stage-12-trusted-identity.md)。

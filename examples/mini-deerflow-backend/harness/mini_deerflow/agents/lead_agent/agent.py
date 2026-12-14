@@ -28,6 +28,7 @@ def _build_middleware(
     loop_warn_threshold=None,
     loop_hard_limit=None,
     skills_catalog=None,
+    tool_approval=False,
 ):
     """与作业一样从模型依赖组装中间件，目录根由 Gateway 启动配置注入。"""
     # 延迟导入：中间件会使用 agents.thread_state，包初始化时不能反向
@@ -51,6 +52,7 @@ def _build_middleware(
         # 阶段 7：可选存储根；没有配置时保持早期课程行为。
         workspace_root=workspace_root,
         skills_catalog=skills_catalog,
+        tool_approval=tool_approval,
     )
     return middlewares
 
@@ -91,6 +93,7 @@ def make_lead_agent(
         checkpointer=checkpointer,
         middleware=_build_middleware(
             model,
+            tool_approval=True,
             config=config,
             skills_catalog=skills_catalog,
             workspace_root=workspace_root,

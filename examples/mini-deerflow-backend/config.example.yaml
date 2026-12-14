@@ -61,3 +61,7 @@ auth:
   token_expiry_days: 7 # JWT 有效期，修改后重启；签名密钥单独持久化，不写这里
   login_attempts: 10 # 同一对端窗口内注册/登录/改密的合计次数，含成功请求
   login_window_seconds: 60 # 单进程限流窗口，秒；不是分布式限流
+tool_approval:
+  # 主 Agent 未列出的工具（含未知 MCP）在“请求批准”模式下需要确认。
+  # task 是委派入口，本轮子 Agent 不审批；不把此清单当成权限白名单。
+  read_only_tools: [add, multiply, division, read_file, ls, glob]

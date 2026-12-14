@@ -106,7 +106,8 @@ async def get_thread(thread_id: str, request: Request):
                 message["status"] = terminal["status"]
                 message["error"] = terminal.get("error", "")
             if (
-                message.get("status") in ("creating", "queued", "running")
+                message.get("status")
+                in ("creating", "queued", "running", "waiting_approval")
                 and not message["live"]
             ):
                 message["interrupted"] = True

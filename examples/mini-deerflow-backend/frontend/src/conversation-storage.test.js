@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { conversationTokenUsage } from './token-usage.js'
 import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks.js'
 import { createSessionTransport } from './session.js'
+import { applyApproval, expireApprovals, hasApproval } from './approvals.js'
 
 // 执行 App 的真实存储/重建逻辑，不复制一份简化实现；DOM 生命周期由测试注入。
 const source = readFileSync(new URL('./App.vue', import.meta.url), 'utf8')
@@ -40,8 +41,8 @@ function mount({ legacy = null, importFails = false, storageFails = false, authe
     removeItem() { removed = true },
     setItem() { assert.fail('不得再写入浏览器存储') },
   }
-  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'applyTaskEvent', 'interruptUnfinishedTasks', 'hasSubtask', 'createSessionTransport', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice, importLegacy, legacyConfirmed, sessionUser, clearSession, authenticate, authOptions}')(
-    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, applyTaskEvent, interruptUnfinishedTasks, hasSubtask, createSessionTransport, { randomUUID }, fetch, storage,
+  const app = new Function('computed', 'ref', 'nextTick', 'onMounted', 'onBeforeUnmount', 'conversationTokenUsage', 'applyTaskEvent', 'interruptUnfinishedTasks', 'hasSubtask', 'createSessionTransport', 'applyApproval', 'expireApprovals', 'hasApproval', 'crypto', 'fetch', 'localStorage', source + '\nreturn {hydrate, consume, conversations, notice, importLegacy, legacyConfirmed, sessionUser, clearSession, authenticate, authOptions}')(
+    computed, ref, () => {}, fn => { boot = fn }, () => {}, conversationTokenUsage, applyTaskEvent, interruptUnfinishedTasks, hasSubtask, createSessionTransport, applyApproval, expireApprovals, hasApproval, { randomUUID }, fetch, storage,
   )
   return { app, boot: () => boot(), urls, requests, removed: () => removed }
 }
@@ -67,6 +68,26 @@ test('子任务事件刷新恢复、重复帧去重，卡片用量不重复加�
   app.consume(`id: ${duplicate.id}\nevent: custom\ndata: ${JSON.stringify(duplicate.data)}`, restored)
   assert.equal(task.steps.length, 1)
   assert.equal(conversationTokenUsage([restored]).total_tokens, 10)
+})
+
+test('审批重放去重、终态不倒退，服务已结束的待审批卡片失效', () => {
+  const { app } = mount()
+  const data = { approval_id: 'approval-1', run_id: 'r', tool_call_id: 'write-1', tool_name: 'write_file', args: { path: '/mnt/user-data/workspace/a.txt', content: 'new' }, fingerprint: 'a'.repeat(64), status: 'pending' }
+  const target = { ...reply(), live: true, storedEvents: undefined, status: 'running' }
+  const frame = (n, payload) => `id: db-${n}\nevent: approval\ndata: ${JSON.stringify(payload)}`
+  app.consume(frame(1, data), target)
+  app.consume(frame(1, data), target)
+  assert.equal(target.approvals.length, 1)
+  assert.equal(target.blocks.filter(b => b.type === 'approval').length, 1)
+  assert.equal(hasApproval(target, { id: 'write-1' }), true)
+  app.consume(frame(2, { ...data, status: 'approved' }), target)
+  applyApproval(target, data) // 旧 pending 不能覆盖已批准。
+  assert.equal(target.approvals[0].status, 'approved')
+  const historical = { ...reply(), status: 'waiting_approval', live: false, interrupted: true, storedEvents: [{ id: 'db-1', event: 'approval', data }] }
+  app.hydrate({ messages: [historical] })
+  assert.equal(historical.approvals[0].status, 'expired')
+  assert.equal(historical.status, 'failed')
+  assert.equal(applyApproval(target, { ...data, run_id: 'other' }), null)
 })
 
 test('累计快照替换、并行任务隔离，迟到步骤不覆盖终态', () => {

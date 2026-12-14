@@ -21,6 +21,7 @@ def create_guard_middlewares(
     summary_trigger_tokens=None,
     workspace_root=None,
     skills_catalog=None,
+    tool_approval=False,
 ):
     """先处理工具异常，再检测重复调用；每个 Agent 独立创建实例。"""
 
@@ -65,4 +66,11 @@ def create_guard_middlewares(
         # before_model 必须先提取技能证据，再让摘要删除旧工具消息。
         middlewares.insert(0, SkillToolPolicyMiddleware(skills_catalog))
 
+    if tool_approval:
+        from mini_deerflow.middleware.tool_approval import MainToolApprovalMiddleware
+
+        # 只在主图安装且位于工具包装链内侧；Skills/审计先判断，批准也不越权。
+        middlewares.append(
+            MainToolApprovalMiddleware(config.tool_approval.read_only_tools)
+        )
     return middlewares

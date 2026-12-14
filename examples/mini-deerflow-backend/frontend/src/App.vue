@@ -5,6 +5,8 @@ import { applyTaskEvent, interruptUnfinishedTasks, hasSubtask } from './subtasks
 import SubagentCard from './SubagentCard.vue'
 import LoginForm from './LoginForm.vue'
 import { createSessionTransport } from './session'
+import ApprovalCard from './ApprovalCard.vue'
+import { applyApproval, expireApprovals, hasApproval } from './approvals'
 
 // 旧匿名浏览器记录只能在登录后明确确认归属再导入，不自动分配给首个账号。
 const LEGACY_KEY = 'mini-deerflow-conversations-v1'
@@ -24,6 +26,7 @@ const authNotice = ref('')
 const authOptions = ref({ allow_registration: false, allow_default_login: false })
 const oldPassword = ref(''), newPassword = ref('')
 const legacyConfirmed = ref(false)
+const approvalMode = ref('request')
 const current = computed(() => conversations.value.find(c => c.id === selected.value))
 const conversationUsage = computed(() => conversationTokenUsage(current.value?.messages))
 const active = computed(() => current.value?.messages.findLast(m => m.role === 'assistant'))
@@ -38,6 +41,7 @@ function clearSession(message = '') {
   conversations.value = []
   selected.value = ''; draft.value = ''; panel.value = false
   oldPassword.value = ''; newPassword.value = ''; legacyConfirmed.value = false
+  approvalMode.value = 'request'
   authNotice.value = message
 }
 
@@ -149,6 +153,7 @@ function hydrate(chat) {
       reply.error = '服务已重启，之前的执行已中断；历史内容已从数据库恢复。'
     }
     if (!reply.live && ['completed', 'failed', 'cancelled'].includes(reply.status)) interruptUnfinishedTasks(reply)
+    if (!reply.live) expireApprovals(reply)
   }
   return chat
 }
@@ -163,6 +168,7 @@ async function selectChat(id) {
     if (token !== generation) return
     const index = conversations.value.findIndex(c => c.id === id)
     if (index >= 0) conversations.value[index] = chat
+    if (pending.value && active.value?.approvalMode) approvalMode.value = active.value.approvalMode
   } catch (exc) { if (token === generation) notice.value = `读取对话失败：${exc.message}` }
   finally { if (token === generation) loading.value = false }
   if (token === generation && active.value?.live && !active.value.ended) {
@@ -247,6 +253,32 @@ function rememberTask(reply, data) {
   }
 }
 
+function approvalTool(reply, approval) {
+  return toolBlocks(reply).find(block => block.tool.id === approval.tool_call_id)?.tool
+}
+
+async function refreshApprovals(reply) {
+  const cursor = reply.cursor
+  try {
+    const snapshot = await (await checked(await apiFetch(`/api/runs/${encodeURIComponent(reply.runId)}/approvals`))).json()
+    // 查询期间若 SSE 已推进，不能用旧快照覆盖较新的决定；事件流会继续更新。
+    if (reply.cursor !== cursor) return
+    if (!snapshot.live) { expireApprovals(reply); return }
+    for (const a of snapshot.approvals) applyApproval(reply, a, true)
+  } catch (exc) { notice.value = `查询审批失败：${exc.message}` }
+}
+
+async function decideApproval(reply, approval, decision) {
+  if (approval.busy || approval.status !== 'pending') return
+  approval.busy = true
+  try {
+    const result = await (await checked(await apiFetch(`/api/runs/${encodeURIComponent(reply.runId)}/approvals/${encodeURIComponent(approval.approval_id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, fingerprint: approval.fingerprint }) }))).json()
+    applyApproval(reply, result)
+  } catch (exc) {
+    notice.value = `审批提交失败：${exc.message}`
+    await refreshApprovals(reply)
+  } finally { approval.busy = false }
+}
 async function checked(response) {
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`)
   return response
@@ -284,8 +316,10 @@ function consume(frame, reply, replay = false) {
   }
   if (event === 'tool') rememberToolResult(reply, data)
   if (event === 'custom') rememberTask(reply, data)
+  if (event === 'approval') applyApproval(reply, data)
   if (event === 'status') {
     reply.status = data.status
+    if (data.approval_mode) reply.approvalMode = data.approval_mode
     reply.error = data.error || ''
     if ('token_usage' in data) reply.tokenUsage = data.token_usage
     if ('stop_reason' in data) reply.stopReason = data.stop_reason
@@ -303,9 +337,11 @@ function consume(frame, reply, replay = false) {
     reply.error = '部分历史事件已被服务端裁剪，回答可能不完整。'
   }
   if (event === 'status' && ['completed', 'failed', 'cancelled'].includes(reply.status)) interruptUnfinishedTasks(reply)
+  if (event === 'status' && ['completed', 'failed', 'cancelled'].includes(reply.status)) expireApprovals(reply)
   if (id) reply.cursor = id
   if (event === 'end') {
     reply.ended = true
+    expireApprovals(reply)
     interruptUnfinishedTasks(reply)
     if (!['completed', 'failed', 'cancelled'].includes(reply.status)) {
       reply.status = 'failed'
@@ -318,6 +354,7 @@ function consume(frame, reply, replay = false) {
 }
 async function subscribe(reply) {
   stop()
+  void refreshApprovals(reply)
   const token = generation
   controller = new AbortController()
   const signal = controller.signal
@@ -369,8 +406,9 @@ async function send() {
   if (!draft.value.trim() || sending.value || pending.value || loading.value || !current.value) return
   const chat = current.value
   const content = draft.value.trim()
+  const mode = approvalMode.value
   const userMessage = { id: crypto.randomUUID(), role: 'user', content }
-  const reply = { id: crypto.randomUUID(), role: 'assistant', content: '', reasoning: '', blocks: [], status: 'creating', cursor: '', runId: '', events: [], error: '' }
+  const reply = { id: crypto.randomUUID(), role: 'assistant', content: '', reasoning: '', blocks: [], status: 'creating', cursor: '', runId: '', events: [], error: '', approvalMode: mode }
   chat.messages.push(userMessage, reply)
   // 使用响应式对象接收流，确保 Vue 在每个增量到达后更新页面。
   const target = chat.messages.at(-1)
@@ -382,7 +420,7 @@ async function send() {
   scrollBottom()
   try {
     const response = await checked(await apiFetch(`/api/threads/${encodeURIComponent(chat.id)}/runs`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: content }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: content, approval_mode: mode }),
     }))
     const snapshot = await response.json()
     target.runId = snapshot.run_id
@@ -457,13 +495,14 @@ onBeforeUnmount(stop)
         <article v-for="item in current?.messages" :key="item.id" class="message" :class="item.role">
           <div class="avatar">{{ item.role === 'user' ? '你' : '◈' }}</div>
           <div class="message-body">
-            <div class="role-label">{{ item.role === 'user' ? '你' : 'Mini DeerFlow' }}<span v-if="item.role === 'assistant'">{{ item.status }}</span></div>
+            <div class="role-label">{{ item.role === 'user' ? '你' : 'Mini DeerFlow' }}<span v-if="item.role === 'assistant'">{{ item.status === 'waiting_approval' ? '等待工具审批' : item.status }}</span></div>
             <template v-if="item.role === 'assistant' && item.blocks?.length">
               <template v-for="block in item.blocks" :key="block.key">
                 <div v-if="block.type === 'content'" class="content output-block">{{ block.content }}</div>
                 <details v-else-if="block.type === 'reasoning'" class="reasoning output-block"><summary>模型返回的推理内容</summary><div class="content">{{ block.content }}</div></details>
+                <ApprovalCard v-else-if="block.type === 'approval'" :approval="block.approval" :tool="approvalTool(item, block.approval)" :live="!['completed','failed','cancelled'].includes(item.status) && !item.interrupted" @decide="decision => decideApproval(item, block.approval, decision)" />
                 <SubagentCard v-else-if="block.type === 'subagent'" :task="block.task" />
-                <div v-else-if="block.type === 'tool' && !hasSubtask(item, block.tool)" class="tools output-block"><details class="tool-card" open><summary><span>⚙ {{ block.tool.name }}</span><em :class="block.tool.status">{{ block.tool.status === 'calling' ? '调用中' : block.tool.status }}</em></summary><div v-if="block.tool.args" class="tool-block"><label>输入参数</label><pre>{{ block.tool.args }}</pre></div><div v-if="block.tool.output" class="tool-block"><label>工具输出</label><pre>{{ block.tool.output }}</pre></div><div v-if="block.tool.artifact" class="tool-block"><label>Artifact</label><pre>{{ JSON.stringify(block.tool.artifact, null, 2) }}</pre></div></details></div>
+                <div v-else-if="block.type === 'tool' && !hasSubtask(item, block.tool) && !hasApproval(item, block.tool)" class="tools output-block"><details class="tool-card" open><summary><span>⚙ {{ block.tool.name }}</span><em :class="block.tool.status">{{ block.tool.status === 'calling' ? '调用中' : block.tool.status }}</em></summary><div v-if="block.tool.args" class="tool-block"><label>输入参数</label><pre>{{ block.tool.args }}</pre></div><div v-if="block.tool.output" class="tool-block"><label>工具输出</label><pre>{{ block.tool.output }}</pre></div><div v-if="block.tool.artifact" class="tool-block"><label>Artifact</label><pre>{{ JSON.stringify(block.tool.artifact, null, 2) }}</pre></div></details></div>
               </template>
             </template>
             <!-- 兼容升级前保存在 localStorage 中的旧消息结构。 -->
@@ -482,13 +521,16 @@ onBeforeUnmount(stop)
           </div>
         </article>
       </section>
-      <form class="composer" @submit.prevent="send"><textarea v-model="draft" rows="3" placeholder="发送消息… Enter 发送，Shift + Enter 换行" @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"></textarea><div class="composer-footer"><span>{{ pending ? '当前回答尚未结束，可刷新页面继续接收' : '同一会话自动保留上下文' }}</span><button v-if="pending" type="button" @click="cancelRun" :disabled="!active?.runId || !!cancellingRun">{{ cancellingRun === active?.runId ? '正在停止…' : '停止生成 ■' }}</button><button v-else class="primary" :disabled="!draft.trim() || sending || loading">发送 ↑</button></div></form>
+      <form class="composer" @submit.prevent="send"><div class="approval-mode"><label>工具审批 <select v-model="approvalMode" :disabled="pending || sending"><option value="request">请求批准</option><option value="auto">帮我批准</option></select></label><small>仅控制主 Agent；子 Agent 暂不审批</small></div><textarea v-model="draft" rows="3" placeholder="发送消息… Enter 发送，Shift + Enter 换行" @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"></textarea><div class="composer-footer"><span>{{ active?.status === 'waiting_approval' ? '请在上方批准或拒绝工具，也可停止本次执行' : pending ? '当前回答尚未结束，可刷新页面继续接收' : '同一会话自动保留上下文' }}</span><button v-if="pending" type="button" @click="cancelRun" :disabled="!active?.runId || !!cancellingRun">{{ cancellingRun === active?.runId ? '正在停止…' : '停止生成 ■' }}</button><button v-else class="primary" :disabled="!draft.trim() || sending || loading">发送 ↑</button></div></form>
     </main>
     <aside v-if="panel" class="debug-panel"><h2>调试详情</h2><label>Thread ID</label><code>{{ current?.id }}</code><label>Run ID</label><code>{{ active?.runId || '—' }}</code><label>Last-Event-ID</label><code>{{ active?.cursor || '—' }}</code><div class="actions"><button @click="query" :disabled="!active?.runId">查询状态</button><button @click="subscribe(active)" :disabled="!active?.runId || connected">重新连接</button><button @click="stop" :disabled="!connected">断开</button></div><p class="hint">断开只停止接收，后台 Run 仍继续执行。</p><pre v-if="active?.snapshot">{{ JSON.stringify(active.snapshot, null, 2) }}</pre><h3>全部接收帧（{{ active?.events?.length || 0 }}）</h3><p class="hint">最新在前，包含心跳和重放帧。展开可查看全部字段与原始 SSE。</p><details v-for="(event, index) in active?.events" :key="index" :open="event.event === 'status' || event.event === 'end'"><summary>{{ event.event }} · {{ event.id || '控制帧' }}</summary><pre>{{ JSON.stringify(event.data, null, 2) }}</pre><details v-if="event.raw"><summary>原始 SSE 帧</summary><pre>{{ event.raw }}</pre></details></details></aside>
   </div>
 </template>
 
 <style scoped>
+.approval-mode { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; font-size:11px; }
+.approval-mode select { margin-left:8px; padding:5px 8px; border:1px solid #d1decb; border-radius:6px; color:#385b40; background:#f8fbf5; }
+.approval-mode small { color:#8b987f; font-size:10px; }
 .account { display: flex; gap: 8px; align-items: center; font-size: 11px; }
 .account span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account button { padding: 5px 8px; }
