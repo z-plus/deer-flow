@@ -11,7 +11,7 @@ import json
 from langchain.tools import ToolRuntime
 from langchain_core.tools import StructuredTool
 
-from mini_deerflow.sandbox.middleware import sandbox_from_runtime
+from mini_deerflow.middleware.sandbox_middleware import sandbox_from_runtime
 
 
 def _marks(runtime):

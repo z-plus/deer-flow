@@ -1,5 +1,18 @@
 # Mini DeerFlow 作业约定
 
+长期记忆已升级并同步：local.py 适配生产 DeerMem 快照，vendor 来源哈希/AST 验证。
+用户目录统一 users/{identity_key(user_id)}/memory，与 threads 共用父目录。宿主路径
+适配同时限制全量索引范围、校验哈希归属；其他生产算法保持一致，快照测试归一化差异。
+旧原始ID目录用 scripts/migrate_memory_layout.py 停服后显式迁移并校验 ZIP 备份。
+摘要 JSON + 事实 MD，生产修订/恢复日志，可重建 FTS5 与回退；结构化更新复用
+生产门禁、纠正、强化、审查、整合、容量策略和有界内存水位。
+Gateway _init_memory 创建并登记关闭；runtime/agent_runtime.py 重建图复用共享服务，
+memory 配置使用启动快照。主图采集与冻结用户级 HumanMessage，子图不接入采集。
+摘要成功提交前捕获旧素材，关闭功能后清除旧 checkpoint 记忆提示，保留用户历史。
+保留主工具审批及凭据配置，生产私有参数放 backend_config；旧平铺规则移除。
+旧教学文件停服后显式迁移；未声称完整 Gateway 多 worker、抗崩溃队列或 PII。
+详见 docs/stage-12-long-term-memory.md。
+
 主工具审批仅在 make_lead_agent 安装，子图 _build_middleware 默认不安装。
 RunManager 创建 ApprovalHandle 注入主 context，request/auto 模式固定到本次运行；
 只读例外由 tool_approval 配置，task 明确不审批。ApprovalService 先发布决定再唤醒，
@@ -12,7 +25,7 @@ JWT Cookie 验签和 UserStore 状态/版本确认，再做 Thread/Run/SSE 的 o
 账号复用统一数据库；auth 为启动快照。密钥只保存工作根 auth/jwt_secret，
 不可输出或提交。前端自动恢复 Cookie 会话，写请求附 CSRF，退出清空私有状态。
 旧 local-user 数据不自动转移；本机旧记录仅明确确认后导入，并清除服务器引用。
-详见 docs/stage-12-trusted-identity.md；长期记忆尚未接入。
+详见 docs/stage-12-trusted-identity.md；长期记忆见第二课讲义。
 用户指定扩展：密码最少6位；allow_default_login 可显式签发固定 local-user
 默认会话（mode=default），不创建用户行、不迁移数据，不允许模型选择其他身份。
 模板默认关闭，关闭后旧默认令牌也拒绝；此开关不取消后续 Cookie/CSRF/owner 校验。

@@ -15,6 +15,7 @@ from mini_deerflow.sandbox.config import SandboxConfig
 from mini_deerflow.persistence.config import DatabaseConfig
 from mini_deerflow.mcp.config import MCPConfig
 from mini_deerflow.auth_config import AuthConfig
+from mini_deerflow.memory.config import MemoryConfig
 
 
 class Settings(BaseModel):
@@ -86,6 +87,7 @@ class SubagentsConfig(Settings):
 
 
 class AppConfig(Settings):
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)
@@ -150,6 +152,13 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         )
         root = Path(config.sandbox.base_dir).expanduser()
         config.sandbox.base_dir = str((source.parent / root).resolve())
+        if config.memory.backend_config.storage_path:
+            config.memory.backend_config.storage_path = str(
+                (
+                    source.parent
+                    / Path(config.memory.backend_config.storage_path).expanduser()
+                ).resolve()
+            )
         db_root = (
             Path(config.database.sqlite_dir).expanduser()
             if config.database.sqlite_dir is not None

@@ -1,8 +1,16 @@
 # Mini DeerFlow Teacher
 
+长期记忆目录已统一为 `users/{identity_key(user_id)}/memory`，复用现有用户目录；旧目录迁移见长期记忆讲义。
+
+第十二阶段第二课已接入 [用户长期记忆](docs/stage-12-long-term-memory.md)：主图被动采集、
+按用户隔离、本地后台防抖提取、新 Thread 冻结注入、摘要前捕获与关闭排空。
+memory.enabled 默认关闭，启用需重启；存储/检索/更新已接入当前生产 DeerMem 快照，
+事实 Markdown、FTS5、提案门禁与恢复日志均复用生产实现。旧版文件须显式迁移。
+来源哈希、中文注释、源码导航及宿主接入范围见讲义。
+
 第十二阶段第一课已接入 [可信身份与资源所有权](docs/stage-12-trusted-identity.md)：
 本地注册/登录、JWT Cookie、账户版本校验、CSRF 和 Thread/Run/SSE 归属检查。
-先读 [模块设计](docs/stage-12-auth-memory-design.md)，再访问 Gateway 根路径体验最小界面。长期记忆仍属下一课。
+先读 [模块设计](docs/stage-12-auth-memory-design.md)，再访问 Gateway 根路径体验最小界面。长期记忆见第二课。
 密码最少 6 位；auth.allow_default_login 可开启固定 local-user 默认登录，本地已开启。
 
 第十一阶段第一课已接入 [普通 MCP 工具执行闭环](docs/stage-11-mcp-execution.md)：
@@ -168,3 +176,5 @@ DELETE /api/runs/{run_id}
 ```
 
 下一阶段：[第十一阶段 MCP 设计入口](docs/stage-11-mcp-design.md)。
+
+长期记忆复习与面试整理：[设计、调用流程与重点问答](docs/stage-12-memory-review-interview.md)。

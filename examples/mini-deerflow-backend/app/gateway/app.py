@@ -102,6 +102,30 @@ def _init_agent_dependencies(app: FastAPI):
     return [add, multiply, division, *create_filesystem_tools()]
 
 
+def _init_memory(app: FastAPI, stack: AsyncExitStack):
+    """创建共享记忆后端，沿用作业模型凭据配置，但使用专用提取客户端。
+
+    先登记 aclose，再 start，覆盖部分启动失败；服务属于 lifespan，不进入
+    checkpoint。关闭顺序是主 Run 排空后再处理记忆待办，最后释放底层资源。
+    例：A 对话提交偏好入队，后台提取落盘后，B 对话按可信 user_id 读取。
+    """
+    app.state.memory_manager = None
+    if not app.state.config.memory.enabled:
+        return
+    from mini_deerflow.memory.local import LocalMemoryManager
+
+    options = app.state.config.memory.extraction_model_options(app.state.config.model)
+    credentials = {"api_key": os.getenv("API_KEY"), "base_url": os.getenv("BASE_URL")}
+    manager = LocalMemoryManager(
+        app.state.config.sandbox.base_dir,
+        app.state.config.memory,
+        create_chat_model(**options, app_config=credentials),
+    )
+    stack.push_async_callback(_close_resource, manager.aclose)
+    manager.start()
+    app.state.memory_manager = manager
+
+
 async def _init_subagents(app: FastAPI, stack: AsyncExitStack, tools):
     """启动可选子运行时并登记退出，返回供主 Agent 使用的工具清单。"""
     # 不原地修改调用方的基础工具列表，子图始终只接收基础工具。
@@ -162,6 +186,7 @@ def _init_agent_runtime(app: FastAPI, tools):
         config=app.state.config,
         workspace_root=app.state.config.sandbox_config().base_dir,
         skills_catalog=app.state.skills_catalog,
+        memory_manager=app.state.memory_manager,
     )
     app.state.agent = ReloadingAgentRuntime(
         config=app.state.config,
@@ -170,6 +195,7 @@ def _init_agent_runtime(app: FastAPI, tools):
         checkpointer=app.state.checkpointer,
         agent=agent,
         skills_catalog=app.state.skills_catalog,
+        memory_manager=app.state.memory_manager,
     )
 
 
@@ -200,8 +226,9 @@ async def lifespan(app: FastAPI):
         _init_stream_bridge(app, stack)
         _init_sandbox(app, stack)
         tools = _init_agent_dependencies(app)
+        _init_memory(app, stack)
         # MCP 工具必须先发现，随后子图基础工具与主图才能获得同一套定义。
-        # 退出栈后进先出：Manager → SubagentRuntime → MCP → Provider → Bridge → DB。
+        # 退出栈后进先出：Manager → SubagentRuntime → MCP → Memory → Provider → Bridge → DB。
         tools = await _init_mcp(app, stack, tools)
         tools = await _init_subagents(app, stack, tools)
         _init_agent_runtime(app, tools)

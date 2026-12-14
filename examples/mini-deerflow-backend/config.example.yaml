@@ -65,3 +65,25 @@ tool_approval:
   # 主 Agent 未列出的工具（含未知 MCP）在“请求批准”模式下需要确认。
   # task 是委派入口，本轮子 Agent 不审批；不把此清单当成权限白名单。
   read_only_tools: [add, multiply, division, read_file, ls, glob]
+memory:
+  enabled: false # 默认关闭；启用后会产生提取调用。全部 memory 参数修改后需重启
+  injection_enabled: true # 仅关闭注入仍可后台更新与搜索，不等于删除记忆
+  extraction_timeout_seconds: 60 # 专用提取模型的 SDK 请求超时
+  shutdown_timeout_seconds: 120 # 生产队列关闭排空预算；超时明确失败，不假称释放
+  backend_config: # 直接使用 DeerMemConfig，不再使用旧版平铺的近似规则
+    storage_path: "" # 空值沿用工作根；用户目录统一为 users/identity_key(user_id)/memory
+    retrieval_adapter: fts5 # SQLite FTS5/BM25；空字符串为规范事实子串回退
+    retrieval_index_path: "" # 空值为存储根/.retrieval；多实例应使用各自本地路径
+    token_counting: char # 生产支持的离线估算；可改 tiktoken（可能首次下载 BPE）
+    debounce_seconds: 5 # 每个 user/thread/agent 独立防抖
+    max_wait_seconds: 30 # 最长防抖延期，不含排队与模型执行
+    queue_max_depth: 128 # 普通待办软上限；信号与紧急快照按生产规则保护
+    watermark_max_keys: 1024 # 有界内存 LRU，重启或淘汰后可能重新提取
+    max_facts: 30 # 事实容量（生产下限10）；超量按生产策略淘汰
+    fact_confidence_threshold: 0.7 # 自动提取的准入阈值，越界置信度拒绝，不百分比换算
+    fact_dedup_enabled: false # 可选同类别近重复合并，生产默认关闭
+    retrieval_relevance_enabled: false # 默认FTS5；开启则用生产词法相关性/多样性策略
+    max_injection_tokens: 2000 # 普通记忆注入预算；保证类别另有保留预算
+    fact_eviction_policy: confidence # 可选 hybrid-v1，结合明确确认/检索热度/纠正保留
+    staleness_review_enabled: true # 到期仅进入审查候选，不是简单TTL到期删除
+    consolidation_enabled: false # 可选碎片事实整合，生产默认关闭

@@ -35,6 +35,7 @@ dependencies = [
 mini-deerflow = "app.cli:main"
 
 [project.optional-dependencies]
+memory-zh = ["jieba>=0.42.1"]
 postgres = ["asyncpg>=0.30", "psycopg[binary,pool]>=3.2", "langgraph-checkpoint-postgres>=3.0"]
 dev = ["pytest>=9.0.3"]
 
@@ -48,3 +49,5 @@ include = ["mini_deerflow*", "app*"]
 
 [tool.setuptools.package-data]
 "app.auth" = ["*.html"]
+"mini_deerflow.memory.vendor" = ["SOURCE.json", "LICENSE"]
+"mini_deerflow.memory.vendor.deermem.core" = ["prompts/*.yaml", "message_patterns/*.yaml"]

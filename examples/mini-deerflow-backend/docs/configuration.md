@@ -1,5 +1,14 @@
 # 统一配置、缓存与按 Run 动态加载
 
+长期记忆默认关闭，宿主参数 enabled/injection_enabled、SDK超时、关闭预算放 memory；
+生产私有参数全部放 memory.backend_config，直接由 DeerMemConfig 校验。包括
+storage_path、retrieval_adapter/index_path、debounce/max_wait、queue_max_depth、
+watermark_max_keys、max_facts、fact_confidence_threshold、max_injection_tokens、
+去重/相关性/审查/整合与容量策略。所有参数是启动快照，修改后重启。
+旧平铺 max_pending/max_input_chars/max_fact_chars 等已移除；旧教学数据先停服，
+使用 scripts/migrate_teaching_memory.py 验证备份后显式迁移。源码来源与当前闭环见
+[长期记忆讲义](stage-12-long-term-memory.md)。记忆不随 database.backend 切换；用户目录复用 identity_key(user_id)，文件位于其 memory 子目录。
+
 主工具审批：tool_approval.read_only_tools 配置只读例外，未知注册工具/MCP 默认
 需要审批。每次 Run 的 approval_mode=request/auto 由创建请求固定；子 Agent
 不接入本轮审批。流程与生命周期见 [工具审批讲义](main-tool-approval.md)。

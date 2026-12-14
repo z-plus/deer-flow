@@ -1,8 +1,16 @@
 # Mini DeerFlow Backend
 
+长期记忆目录已统一为 `users/{identity_key(user_id)}/memory`，复用现有用户目录；旧目录迁移见长期记忆讲义。
+
 这是一个从零复刻 DeerFlow 后端核心思想的教学项目。它不是生产版 DeerFlow，也不会导入现成的 `deerflow.*` 实现；我们会从一个最小 Agent 开始，每一阶段只加入一个新的架构边界。
 
 ## 当前状态
+
+长期记忆已从 Teacher 同步，见 [设计与调用流程](docs/stage-12-long-term-memory.md)。
+现已接入当前生产 DeerMem 的事实 Markdown、FTS5、结构化提案门禁和事务恢复核心。
+私有配置移到 backend_config，旧单文件教学数据须先停服并显式迁移。
+主图被动采集、按用户隔离、后台防抖提取、新 Thread 冻结注入、摘要前捕获与关闭排空。
+memory.enabled 默认 false，启用后重启；现有主工具审批继续生效，子图不采集临时任务。
 
 主 Agent 已接入 [工具审批](docs/main-tool-approval.md)：请求批准/帮我批准，
 写工具参数卡片、批准/拒绝、刷新恢复与等待时停止。子 Agent 本轮不审批。
@@ -198,3 +206,5 @@ uv run pytest ../examples/mini-deerflow-backend/tests -q
 
 
 本课复习：[Subagent 进度事件设计与面试](docs/stage-10-task-events-review.md)。
+
+长期记忆复习与面试整理：[设计、调用流程与重点问答](docs/stage-12-memory-review-interview.md)。

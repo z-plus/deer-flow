@@ -15,6 +15,7 @@ from mini_deerflow.mcp.config import MCPServerConfig
 from mini_deerflow.sandbox.config import SandboxConfig
 from mini_deerflow.persistence.config import DatabaseConfig
 from mini_deerflow.auth_config import AuthConfig
+from mini_deerflow.memory.config import MemoryConfig
 
 
 class Settings(BaseModel):
@@ -133,6 +134,7 @@ class ToolApprovalConfig(Settings):
 
 
 class AppConfig(Settings):
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
     tool_approval: ToolApprovalConfig = Field(default_factory=ToolApprovalConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     # 整组 MCP 和其他模块一起解析、缓存、深拷贝；运行对象/锁不进入配置模型。
@@ -199,6 +201,13 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         )
         root = Path(config.sandbox.base_dir).expanduser()
         config.sandbox.base_dir = str((source.parent / root).resolve())
+        if config.memory.backend_config.storage_path:
+            config.memory.backend_config.storage_path = str(
+                (
+                    source.parent
+                    / Path(config.memory.backend_config.storage_path).expanduser()
+                ).resolve()
+            )
         db_root = (
             Path(config.database.sqlite_dir).expanduser()
             if config.database.sqlite_dir is not None

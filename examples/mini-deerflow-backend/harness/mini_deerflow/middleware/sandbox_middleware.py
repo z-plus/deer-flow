@@ -2,7 +2,7 @@
 
 from langchain.agents.middleware import AgentMiddleware
 
-from .sandbox_provider import get_sandbox_provider
+from mini_deerflow.sandbox.sandbox_provider import get_sandbox_provider
 
 _LEASE = "_sandbox_lease_id"
 

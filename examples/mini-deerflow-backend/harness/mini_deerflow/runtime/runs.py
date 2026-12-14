@@ -394,7 +394,9 @@ class RunManager:
         finally:
             await await_drained(self.approvals.close_run(run_id))
             # 取消/异常可能绕过图的 after_agent；幂等补齐 Sandbox 引用释放。
-            from mini_deerflow.sandbox.middleware import release_runtime_sandbox
+            from mini_deerflow.middleware.sandbox_middleware import (
+                release_runtime_sandbox,
+            )
 
             try:
                 release_runtime_sandbox(context)

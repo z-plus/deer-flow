@@ -395,7 +395,7 @@ A：harness 只能依赖自身和通用库，不能反向 import app。模型、
 | `harness/mini_deerflow/sandbox/sandbox.py` | 执行环境契约 | `backend/packages/harness/deerflow/sandbox/sandbox.py` |
 | `harness/mini_deerflow/sandbox/sandbox_provider.py` | Provider 接口、策略工厂与共享实例 | `backend/packages/harness/deerflow/sandbox/sandbox_provider.py` |
 | `harness/mini_deerflow/sandbox/local/` | 本地执行与按身份缓存 | `backend/packages/harness/deerflow/sandbox/local/` |
-| `harness/mini_deerflow/sandbox/middleware.py` | Run 获取和释放执行引用 | `backend/packages/harness/deerflow/sandbox/middleware.py`、`sandbox/lease.py` |
+| `../harness/mini_deerflow/middleware/sandbox_middleware.py` | Run 获取和释放执行引用 | `backend/packages/harness/deerflow/sandbox/middleware.py`、`sandbox/lease.py` |
 | `harness/mini_deerflow/tools/filesystem.py` | 工具参数、读后写策略、结果处理 | `backend/packages/harness/deerflow/sandbox/tools.py` |
 | `harness/mini_deerflow/sandbox/files.py`、`command_paths.py` | 真实路径检查、命令路径检查与映射 | `backend/packages/harness/deerflow/sandbox/tools.py`、`utils/host_paths.py` |
 | `harness/mini_deerflow/middleware/sandbox_audit.py` | bash 分类、拦截、警告和日志 | `backend/packages/harness/deerflow/agents/middlewares/sandbox_audit_middleware.py` |

@@ -8,7 +8,7 @@ from mini_deerflow.middleware.summarization import SummarizationMiddleware
 from mini_deerflow.middleware.token_budget import TokenBudgetMiddleware
 from mini_deerflow.middleware.tool_error_handling import ToolErrorHandlingMiddleware
 from mini_deerflow.sandbox.workspace import ThreadDataMiddleware
-from mini_deerflow.sandbox.middleware import SandboxMiddleware
+from mini_deerflow.middleware.sandbox_middleware import SandboxMiddleware
 
 
 def create_guard_middlewares(
@@ -22,6 +22,8 @@ def create_guard_middlewares(
     workspace_root=None,
     skills_catalog=None,
     tool_approval=False,
+    memory_manager=None,
+    memory_policy=False,
 ):
     """先处理工具异常，再检测重复调用；每个 Agent 独立创建实例。"""
 
@@ -56,7 +58,21 @@ def create_guard_middlewares(
         # 先准备 thread_data，再获取执行环境；实例对象不进入 checkpoint。
         middlewares.insert(1, SandboxMiddleware())
     if summary_model is not None:
-        middlewares.append(SummarizationMiddleware(summary_model, **summary))
+        from mini_deerflow.memory.summarization_hook import MemoryFlushHook
+
+        middlewares.append(
+            SummarizationMiddleware(
+                summary_model,
+                memory_hook=MemoryFlushHook(memory_manager) if memory_manager else None,
+                **summary,
+            )
+        )
+
+    if memory_policy or memory_manager is not None:
+        from mini_deerflow.middleware.memory_middleware import MemoryMiddleware
+
+        # 主图关闭服务后仍需清理旧 checkpoint 的冻结记忆；子图默认不安装。
+        middlewares.append(MemoryMiddleware(memory_manager))
 
     if skills_catalog is not None:
         from mini_deerflow.skills.catalog import SkillsMiddleware

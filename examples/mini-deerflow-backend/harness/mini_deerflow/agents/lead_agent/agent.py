@@ -29,6 +29,8 @@ def _build_middleware(
     loop_hard_limit=None,
     skills_catalog=None,
     tool_approval=False,
+    memory_manager=None,
+    memory_policy=False,
 ):
     """与作业一样从模型依赖组装中间件，目录根由 Gateway 启动配置注入。"""
     # 延迟导入：中间件会使用 agents.thread_state，包初始化时不能反向
@@ -53,6 +55,8 @@ def _build_middleware(
         workspace_root=workspace_root,
         skills_catalog=skills_catalog,
         tool_approval=tool_approval,
+        memory_manager=memory_manager,
+        memory_policy=memory_policy,
     )
     return middlewares
 
@@ -68,6 +72,7 @@ def make_lead_agent(
     summary_trigger_tokens: int | None = None,
     workspace_root=None,
     skills_catalog=None,
+    memory_manager=None,
 ):
     """正式 Agent 唯一工厂，与作业统一在 agent.py。
 
@@ -94,6 +99,8 @@ def make_lead_agent(
         middleware=_build_middleware(
             model,
             tool_approval=True,
+            memory_manager=memory_manager,
+            memory_policy=True,
             config=config,
             skills_catalog=skills_catalog,
             workspace_root=workspace_root,

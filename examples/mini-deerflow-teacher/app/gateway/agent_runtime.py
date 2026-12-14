@@ -12,9 +12,18 @@ logger = logging.getLogger(__name__)
 
 class ReloadingAgentRuntime:
     def __init__(
-        self, *, config, model, tools, checkpointer, agent, skills_catalog=None
+        self,
+        *,
+        config,
+        model,
+        tools,
+        checkpointer,
+        agent,
+        skills_catalog=None,
+        memory_manager=None,
     ):
         self._skills_catalog = skills_catalog
+        self._memory_manager = memory_manager
         self._startup = config.model_copy(deep=True)
         self._config = config.model_copy(deep=True)
         self._model = model
@@ -30,6 +39,7 @@ class ReloadingAgentRuntime:
         with self._lock:
             config = load_config()
             restart = (
+                config.memory.model_dump(),
                 config.auth.model_dump(),
                 config.mcp.model_dump(),
                 config.subagents.model_dump(),
@@ -39,6 +49,7 @@ class ReloadingAgentRuntime:
                 config.model.model_dump(),
             )
             expected = (
+                self._startup.memory.model_dump(),
                 self._startup.auth.model_dump(),
                 self._startup.mcp.model_dump(),
                 self._startup.subagents.model_dump(),
@@ -49,13 +60,14 @@ class ReloadingAgentRuntime:
             )
             if restart != expected and restart != self._warned_restart:
                 logger.warning(
-                    "database/model/sandbox/skills/subagents/mcp/auth 配置已修改，重启后生效；本次只更新中间件参数"
+                    "database/model/sandbox/skills/subagents/mcp/auth/memory 配置已修改，重启后生效；本次只更新中间件参数"
                 )
             self._warned_restart = restart if restart != expected else None
             # Provider、目录、host bash 开关和模型客户端都在 lifespan 创建。
             # 继续使用启动快照，不能让新的目录配置与旧 Provider 混用。
             config = config.model_copy(
                 update={
+                    "memory": self._startup.memory,
                     "auth": self._startup.auth,
                     "mcp": self._startup.mcp,
                     "subagents": self._startup.subagents,
@@ -74,6 +86,7 @@ class ReloadingAgentRuntime:
                     config=config,
                     workspace_root=config.sandbox_config().base_dir,
                     skills_catalog=self._skills_catalog,
+                    memory_manager=self._memory_manager,
                 )
                 # 构造成功才提交；其他已开始的 Run 持有旧图，不受替换影响。
                 self._agent, self._config = agent, config

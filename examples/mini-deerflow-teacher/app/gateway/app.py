@@ -92,6 +92,33 @@ def _init_agent_dependencies(app: FastAPI):
     return [add, *create_filesystem_tools()]
 
 
+def _init_memory(app: FastAPI, stack: AsyncExitStack):
+    """创建共享记忆后端；默认关闭，启用后使用独立提取客户端。
+
+    先登记 aclose 再 start，启动失败也会清理。登记早于主 RunManager，
+    退出时主 Run 先排空，随后记忆队列处理已接收素材，最后才关闭底层资源。
+    这是可替换后端接口下的本地实现，文件根复用 sandbox.base_dir，
+    不受启动工作目录影响；记忆不是某个 Thread 的 workspace 文件。
+    """
+    app.state.memory_manager = None
+    if not app.state.config.memory.enabled:
+        return
+    from mini_deerflow.memory.local import LocalMemoryManager
+
+    model_options = app.state.config.memory.extraction_model_options(
+        app.state.config.model
+    )
+    # SDK 请求超时限制提取请求；close 等待消费者完成，不强杀 Python 线程。
+    manager = LocalMemoryManager(
+        app.state.config.sandbox.base_dir,
+        app.state.config.memory,
+        create_chat_model(**model_options),
+    )
+    stack.push_async_callback(_close_resource, manager.aclose)
+    manager.start()
+    app.state.memory_manager = manager
+
+
 async def _init_subagents(app: FastAPI, stack: AsyncExitStack, tools):
     """启动可选子运行时并登记退出，返回供主 Agent 使用的工具清单。"""
     # 不原地修改调用方的基础工具列表，子图始终只接收基础工具。
@@ -140,6 +167,7 @@ def _init_agent_runtime(app: FastAPI, tools):
         config=app.state.config,
         workspace_root=app.state.config.sandbox_config().base_dir,
         skills_catalog=app.state.skills_catalog,
+        memory_manager=app.state.memory_manager,
     )
     app.state.agent = ReloadingAgentRuntime(
         config=app.state.config,
@@ -148,6 +176,7 @@ def _init_agent_runtime(app: FastAPI, tools):
         checkpointer=app.state.checkpointer,
         agent=agent,
         skills_catalog=app.state.skills_catalog,
+        memory_manager=app.state.memory_manager,
     )
 
 
@@ -178,6 +207,7 @@ async def lifespan(app: FastAPI):
         _init_stream_bridge(app, stack)
         _init_sandbox(app, stack)
         tools = _init_agent_dependencies(app)
+        _init_memory(app, stack)
         tools = await _init_mcp(app, stack, tools)
         tools = await _init_subagents(app, stack, tools)
         _init_agent_runtime(app, tools)

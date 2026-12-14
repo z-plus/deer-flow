@@ -1,5 +1,14 @@
 # Teacher 统一配置
 
+长期记忆默认关闭，宿主参数 enabled/injection_enabled、SDK超时、关闭预算放 memory；
+生产私有参数全部放 memory.backend_config，直接由 DeerMemConfig 校验。包括
+storage_path、retrieval_adapter/index_path、debounce/max_wait、queue_max_depth、
+watermark_max_keys、max_facts、fact_confidence_threshold、max_injection_tokens、
+去重/相关性/审查/整合与容量策略。所有参数是启动快照，修改后重启。
+旧平铺 max_pending/max_input_chars/max_fact_chars 等已移除；旧教学数据先停服，
+使用 scripts/migrate_teaching_memory.py 验证备份后显式迁移。源码来源与当前闭环见
+[长期记忆讲义](stage-12-long-term-memory.md)。记忆不随 database.backend 切换；用户目录复用 identity_key(user_id)，文件位于其 memory 子目录。
+
 auth 为启动快照：allow_registration、token_expiry_days、login_attempts、
 login_window_seconds。没有匿名认证回退开关；签名密钥不在 YAML，保存在
 sandbox.base_dir/auth/jwt_secret。详见 [身份讲义](stage-12-trusted-identity.md)。

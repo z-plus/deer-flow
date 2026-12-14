@@ -30,7 +30,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.errors import GraphRecursionError
 
 from mini_deerflow.agents.thread_state import ThreadState
-from mini_deerflow.sandbox.middleware import release_runtime_sandbox
+from mini_deerflow.middleware.sandbox_middleware import release_runtime_sandbox
 from mini_deerflow.middleware.token_budget import _BLOCKS
 from mini_deerflow.runtime.cancellation import await_drained
 from mini_deerflow.subagents.token_collector import SubagentTokenCollector

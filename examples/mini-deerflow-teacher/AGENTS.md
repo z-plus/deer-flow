@@ -1,5 +1,22 @@
 # Teacher 教学实现
 
+阶段12第二课已升级：local.py 适配当前生产 DeerMem 的存储/检索/更新快照。
+scripts/sync_deermem.py 记录来源哈希，中文注释不改算法，测试对比 AST 与资源。
+用户授权路径适配：统一 users/{identity_key(user_id)}/memory，与 threads 共用父目录；
+全量索引扫描和作用域哈希检查同时适配，除此之外不改生产算法。快照校验归一化此差异。
+旧原始ID目录通过 migrate_memory_layout.py 停服显式迁移，校验目标/ZIP备份后归档。
+JSON 只存共享摘要，事实独立 MD；复用生产用户锁/修订/恢复日志和 FTS5 回退。
+结构化更新遵守生产门禁、纠正、强化、审查、整合与容量策略，水位有界 LRU。
+MemoryMiddleware 仅由主图显式注入共享服务，子图默认不捕获临时委派提示。
+主图 memory_policy 即使关闭服务也保留清理入口，移除旧 checkpoint 的冻结记忆。
+首次 before_agent 冻结用户级 HumanMessage 与 memory_owner，after_agent 入队；
+摘要成功提交前 MemoryFlushHook 捕获原素材，保留记忆提示。不得提升为系统角色。
+Gateway _init_memory 登记关闭，Manager 排空后记忆再排空。memory 配置为启动快照，
+重建图复用同一后端；memory.backend_config 校验生产参数，旧平铺规则移除。
+旧教学文件须停服后显式备份迁移，不静默覆盖真实数据。
+不宣称内存队列抗崩溃、完整 Gateway 多 worker、PII 或主动工具已接入。
+详见 docs/stage-12-long-term-memory.md；作业已按用户要求同步，并保留其主工具审批。
+
 用户指定扩展：密码最少6位；auth.allow_default_login 控制固定 local-user 默认
 登录，JWT 带 mode=default，关闭后旧默认令牌拒绝。不创建/迁移用户，不让请求
 选择任意身份；继续校验 Cookie/CSRF/owner。模板默认关闭，本地配置可明确开启。

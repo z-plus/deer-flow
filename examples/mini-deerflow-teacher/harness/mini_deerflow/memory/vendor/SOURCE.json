@@ -1,0 +1,38 @@
+{
+  "revision": "b608f611a27baa89b6454ef8e7930beeba2eef04",
+  "files": {
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/config.py": "9875f96cf4e049ad975e9943c5603106f10567234713332257b4480e52eb51c8",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/eviction.py": "84549abe8592fea1ca1611b5ef37d4a7cea59c563a87378c3ce1658f54c12986",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/llm.py": "2d1c30ead86a29ed080ba949f518bdb83b59129d37b64020ff90acbca056a3e4",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/markdown_format.py": "4676fe028eb1119928d3a37694992ca631f8db8f3c7c6f2026923d1b41d57ed1",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/markdown_storage.py": "5cdcea61abfa742d0e704b7cdaf786515b14fe8a6d5c2e779ef7c959160b22ad",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_processing.py": "65f4596d33f0b824dd120ecb996d0e1aef978c40a2b7da794d48c8c55d877979",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/paths.py": "7ded7bf80135712a83b512999495e905c8f90a49395f7df4a4f6d2a8d78eb93e",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/prompt.py": "66ff6444573f9e2b145fd635fd025cffe664786ebacfad6d479d908090a42b05",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/queue.py": "09e99b771727ee48a617a49465de9810756b5cb8285cd8eab5f4f6e292d3b334",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/relevance.py": "0b652a814f2aac6f055772427ce438b329097f33883426f5d546414f2c1df458",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/retrieval.py": "568ecf9a5fb66d4a52a5b129a6f0be032fd34ce9f36d33ee6cee958523dfaf68",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/storage.py": "9799d32f697eda7cc82974be71fa55a2078080c1d56360af9eb9e8856ae86a69",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/updater.py": "4d3b23d61e5951d80fb78b9ffa8d74000d04f98499cde2478c8a741e553b30ea",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/__init__.py": "af890962d469adc539fd35e54f8c4452394a1c0fe6f9bc6dde94bc83f4c96934",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/correction.yaml": "655425fe8238222e98184b1e616a78fe2f1f171a9cb876e010109a70a6c1de42",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/decision.yaml": "cf5b41f11651fbf928fbc231e04b64cd1742d4f57c4a41e128de6dcf3c3afdea",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/goal.yaml": "3109a5a04ad1ea7b0b6f4764cef25ee7e04bae4a5c245195a70736a964aea5dc",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/identity.yaml": "20851a1845881caa41eb1b8be053c87592d3934d6e553d4c9a92cf0bd1255bb5",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/preference.yaml": "05df1d6c0b8fb5e9a1df7b380055e104a73f527336167ad0eddf4a14bab0ccd4",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/reinforcement.yaml": "2fbd042c39ecad8f9d0c1cdd5faf34749925af663ce4c12692affa01e6d9a9e0",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/message_patterns/trivial.yaml": "67c1d78f5814a287f8678ac9e13b68dfcddb2ee3caed4e8f7cc0d201bc94c0d5",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/prompts/consolidation.yaml": "57fdb1315bca30ffadfece70789855ebd8c3ea14b2241533b7f8b07be77fd7d6",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/prompts/fact_extraction.yaml": "bb7d4d770586718df3aaa90d8dbd07ea416f911a4aff2b1b0df0a1c105a4a3e4",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/prompts/memory_update.chat.yaml": "1b878a7401fe7dfa842228d9125c950499878aaf67a4b9dfeeecbf999cb7bf33",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deermem/core/prompts/staleness_review.yaml": "f5c7bfb78b8013426231bfc223a14f150f9133c715f4a70c51faf0a4633e8d28",
+    "backend/packages/harness/deerflow/agents/memory/backends/deermem/deer_mem.py": "a03f052fef272f6d11c2931ebd3e4dc9cc4d5eb686ede35eee4db6c41aee6a45",
+    "backend/packages/harness/deerflow/agents/memory/manager.py": "710e3bb31085f6d3b6ace963f276752a37efc354172b132ab940f07c460d9add"
+  },
+  "host_path_layout": "users/{identity_key(user_id)}/memory",
+  "host_path_changes": [
+    "deermem/core/paths.py",
+    "deermem/core/storage.py"
+  ]
+}
