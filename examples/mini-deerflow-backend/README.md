@@ -1,64 +1,66 @@
 # Mini DeerFlow Backend
 
+文档入口：[教学讲义与复习文档分类导航](docs/README.md)。
+
 长期记忆目录已统一为 `users/{identity_key(user_id)}/memory`，复用现有用户目录；旧目录迁移见长期记忆讲义。
 
 这是一个从零复刻 DeerFlow 后端核心思想的教学项目。它不是生产版 DeerFlow，也不会导入现成的 `deerflow.*` 实现；我们会从一个最小 Agent 开始，每一阶段只加入一个新的架构边界。
 
 ## 当前状态
 
-长期记忆已从 Teacher 同步，见 [设计与调用流程](docs/stage-12-long-term-memory.md)。
+长期记忆已从 Teacher 同步，见 [设计与调用流程](docs/teaching/stage-12-long-term-memory.md)。
 现已接入当前生产 DeerMem 的事实 Markdown、FTS5、结构化提案门禁和事务恢复核心。
 私有配置移到 backend_config，旧单文件教学数据须先停服并显式迁移。
 主图被动采集、按用户隔离、后台防抖提取、新 Thread 冻结注入、摘要前捕获与关闭排空。
 memory.enabled 默认 false，启用后重启；现有主工具审批继续生效，子图不采集临时任务。
 
-主 Agent 已接入 [工具审批](docs/main-tool-approval.md)：请求批准/帮我批准，
+主 Agent 已接入 [工具审批](docs/review/main-tool-approval.md)：请求批准/帮我批准，
 写工具参数卡片、批准/拒绝、刷新恢复与等待时停止。子 Agent 本轮不审批。
 这是活跃进程等待，不支持服务重启后续跑审批；历史请求会失效。
 
-第十二阶段第一课已同步：[可信身份与资源所有权](docs/stage-12-trusted-identity.md)。
+第十二阶段第一课已同步：[可信身份与资源所有权](docs/teaching/stage-12-trusted-identity.md)。
 需登录后访问私有对话，前端已接入账号会话和 CSRF；不再传入客户端 user_id。
 首次注册只拥有新账号数据，旧 local-user 对话保留原归属，不会自动转移。
 密码最少 6 位；可配置 auth.allow_default_login 开启固定 local-user 默认登录，
 直接访问其旧数据，不做归属迁移。本地已开启，修改后重启生效。
 
-第十一阶段 MCP 已同步：[普通工具接入讲义](docs/stage-11-mcp-execution.md)。
+第十一阶段 MCP 已同步：[普通工具接入讲义](docs/teaching/stage-11-mcp-execution.md)。
 包含工具发现、按用户与会话复用连接、同步/异步调用、取消排空和 Windows 兼容。
 默认不启用外部服务，按 config.example.yaml 的 mcp 示例配置后重启。
-本课复习：[MCP 工具、会话与异步生命周期](docs/stage-11-mcp-review.md)。
+本课复习：[MCP 工具、会话与异步生命周期](docs/review/stage-11-mcp-review.md)。
 Windows CLI 已显式固定 Selector，stdio MCP 使用独立 Proactor，兼容 psycopg。
 
-任务事件已同步：[Subagent 后端进度与恢复讲义](docs/stage-10-task-events.md)。含开始、步骤、终态、取消清理和 SQLite 重放；前端已接入子任务卡片，支持状态、步骤、结果、用量及刷新恢复。
+任务事件已同步：[Subagent 后端进度与恢复讲义](docs/teaching/stage-10-task-events.md)。含开始、步骤、终态、取消清理和 SQLite 重放；前端已接入子任务卡片，支持状态、步骤、结果、用量及刷新恢复。
 
-父子用量复习：[第十阶段第三课：Token 归因与差额预算](docs/stage-10-subagent-usage-review.md)。包含多子任务合并、消息去重及取消收尾补计。
+父子用量复习：[第十阶段第三课：Token 归因与差额预算](docs/review/stage-10-subagent-usage-review.md)。包含多子任务合并、消息去重及取消收尾补计。
 
-生命周期复习：[第十阶段第二课：AsyncExitStack 与取消排空](docs/stage-10-exit-stack-review.md)。资源初始化已拆分为独立方法，lifespan 负责顺序编排。
+生命周期复习：[第十阶段第二课：AsyncExitStack 与取消排空](docs/review/stage-10-exit-stack-review.md)。资源初始化已拆分为独立方法，lifespan 负责顺序编排。
 
-Subagent 复习：[第十阶段：设计、执行链路与资源生命周期](docs/stage-10-subagents-review.md)。覆盖四个模块、异步 API、轮次限制、取消排空及 AsyncExitStack 后续改造思路。
+Subagent 复习：[第十阶段：设计、执行链路与资源生命周期](docs/review/stage-10-subagents-review.md)。覆盖四个模块、异步 API、轮次限制、取消排空及 AsyncExitStack 后续改造思路。
 
-Skills 学习复习：[第九阶段：模块设计、加载流程与工具策略](docs/stage-09-skills-review.md)。覆盖两个中间件、skill_context、摘要协作及关键代码示例。
+Skills 学习复习：[第九阶段：模块设计、加载流程与工具策略](docs/review/stage-09-skills-review.md)。覆盖两个中间件、skill_context、摘要协作及关键代码示例。
 
-本阶段完整复习：[第八阶段：持久化设计、事务与状态一致性](docs/stage-08-review-interview.md)。
+本阶段完整复习：[第八阶段：持久化设计、事务与状态一致性](docs/review/stage-08-review-interview.md)。
 
 对话列表、标题、用户消息和回答事件现由数据库保存，前端不再新增浏览器
 持久化副本。刷新从 API 恢复；旧记录会确认迁移成功后清理，详见
-[数据库对话与事件](docs/stage-08-conversations.md)。使用 sqlite/postgres 后端。
+[数据库对话与事件](docs/teaching/stage-08-conversations.md)。使用 sqlite/postgres 后端。
 
 Run 元数据与 checkpoint 已支持统一的 memory/sqlite/postgres 配置，见
-[数据库后端讲义](docs/stage-08-database-backends.md)。配置模板默认 SQLite，
+[数据库后端讲义](docs/teaching/stage-08-database-backends.md)。配置模板默认 SQLite，
 修改 database 后重启；数据库模式下事件也会落库，重启不自动恢复执行任务。
 
-上一阶段复习：[工作目录、Sandbox、工具与动态配置](docs/stage-07-review-interview.md)。
+上一阶段复习：[工作目录、Sandbox、工具与动态配置](docs/review/stage-07-review-interview.md)。
 
 阶段 01～05 复习文档按“模块设计 → 调用流程 → 实现重点 → 面试追问”组织：
 
-- [01：最小工具调用 Agent](docs/stage-01-review-interview.md)
-- [02：create_agent 与状态设计](docs/stage-02-review-interview.md)
-- [03：Thread 与 Checkpoint](docs/stage-03-review-interview.md)
-- [04：Gateway 与异步 Run](docs/stage-04-review-interview.md)
-- [05：SSE、事件桥与取消](docs/stage-05-review-interview.md)
+- [01：最小工具调用 Agent](docs/review/stage-01-review-interview.md)
+- [02：create_agent 与状态设计](docs/review/stage-02-review-interview.md)
+- [03：Thread 与 Checkpoint](docs/review/stage-03-review-interview.md)
+- [04：Gateway 与异步 Run](docs/review/stage-04-review-interview.md)
+- [05：SSE、事件桥与取消](docs/review/stage-05-review-interview.md)
 
-已同步 [统一配置、缓存与按 Run 动态加载](docs/configuration.md)：
+已同步 [统一配置、缓存与按 Run 动态加载](docs/teaching/configuration.md)：
 `config.yaml` 集中配置中间件与模型名称，配置未变时复用解析缓存，
 中间件变更在下一次 Run 生效。model/sandbox 变更需重启。
 自定义模型与 API_KEY/BASE_URL 凭据接入、原有工具列表保持原有方式。
@@ -196,15 +198,15 @@ uv run pytest ../examples/mini-deerflow-backend/tests -q
 答案应分别涉及可复用运行层、测试确定性，以及避免多份实现漂移。
 # 复习笔记
 
-- [DeerFlow 上下文摘要与面试复习](docs/context-summarization-interview.md)
+- [DeerFlow 上下文摘要与面试复习](docs/review/context-summarization-interview.md)
 
 # 子任务进度界面
 
 前端已接入子任务卡片，展示执行状态、模型与工具步骤、最终结果及累计 Token，
 并支持数据库事件刷新恢复和重放去重。实现与阅读顺序见
-[第十阶段进度事件讲义](docs/stage-10-task-events.md)。
+[第十阶段进度事件讲义](docs/teaching/stage-10-task-events.md)。
 
 
-本课复习：[Subagent 进度事件设计与面试](docs/stage-10-task-events-review.md)。
+本课复习：[Subagent 进度事件设计与面试](docs/review/stage-10-task-events-review.md)。
 
-长期记忆复习与面试整理：[设计、调用流程与重点问答](docs/stage-12-memory-review-interview.md)。
+长期记忆复习与面试整理：[设计、调用流程与重点问答](docs/review/stage-12-memory-review-interview.md)。

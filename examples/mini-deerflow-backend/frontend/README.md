@@ -3,7 +3,7 @@
 主 Agent 工具审批：发送前选择“请求批准”或“帮我批准”。前者在非只读工具
 执行前展示名称和参数，用户批准或拒绝后继续；后者跳过人工确认。子 Agent
 暂不审批。刷新会查询活跃审批，服务重启后的旧请求失效，不自动续跑。
-完整设计见 [工具审批讲义](../docs/main-tool-approval.md)。
+完整设计见 [工具审批讲义](../docs/review/main-tool-approval.md)。
 
 已接入可信账号：启动后先恢复 Cookie 会话，未登录显示登录/注册；支持改密、
 退出，401 清理私有消息和订阅。JWT 只由 HttpOnly Cookie 管理，不落 localStorage。
@@ -22,7 +22,7 @@ Vite 代理保留 Host，以便后端同源校验；后端也必须升级并 uv 
 刷新恢复优先采用已保存的终态事件，避免旧 running 快照误报为执行中断。
 旧版本浏览器记录由用户确认归属后手动迁移，服务端确认成功才删除旧键；失败保留并提示。
 Gateway 需配置 database.backend 为 sqlite/postgres。详情见
-[`../docs/stage-08-conversations.md`](../docs/stage-08-conversations.md)。
+[`../docs/teaching/stage-08-conversations.md`](../docs/teaching/stage-08-conversations.md)。
 
 对话顶部累计当前会话内各 Run 已报告的输入、输出及总 Token，用量在回答完成后
 更新。旧记录或失败/取消的 Run 缺少用量时提示统计不完整；不会把缺失报告当作

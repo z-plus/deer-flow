@@ -48,6 +48,10 @@ class ApprovalDecision(BaseModel):
 
 @router.get("/runs/{run_id}/approvals")
 async def get_approvals(run_id: str, request: Request):
+    """查询当前用户指定 Run 的审批快照，供前端恢复审批卡片。
+
+    先校验 Run 归属；审批协调器为当前进程服务，不是重启后的任务恢复接口。
+    """
     await owned_run(request, run_id)
     return get_run_manager(request).approvals.snapshot(run_id, current_user(request).id)
 
@@ -56,6 +60,11 @@ async def get_approvals(run_id: str, request: Request):
 async def decide_approval(
     run_id: str, approval_id: str, body: ApprovalDecision, request: Request
 ):
+    """批准或拒绝指定工具调用，唤醒等待审批的后台执行。
+
+    decision 为 approve/reject；fingerprint 必须匹配待审批参数，防止
+    批准对象发生变化。归属先校验，审批过期或决定冲突返回 409。
+    """
     await owned_run(request, run_id)
     try:
         return await get_run_manager(request).approvals.decide(
@@ -97,7 +106,11 @@ async def create_run(
     body: CreateRunRequest,
     request: Request,
 ) -> RunResponse:
-    """登记一次后台 Agent Run，并立即返回其状态。"""
+    """在指定对话中提交用户消息，创建后台 Agent Run，返回 202 和运行标识。
+
+    approval_mode 控制主智能体工具是否需要人工审批；用户身份由服务端取得。
+    同一对话已有活跃运行时返回 409；此接口不订阅 SSE，客户端可另行连接。
+    """
 
     # 获取RunManager
     manager = get_run_manager(request)
@@ -119,7 +132,10 @@ async def create_run(
 
 @router.get("/runs/{run_id}", response_model=RunResponse)
 async def get_run(run_id: str, request: Request) -> RunResponse:
-    """查询 lifespan 中共享 RunManager 保存的 Run的状态。"""
+    """查询当前用户指定 Run 的状态、所属对话、时间及错误信息。
+
+    仅查询，不创建或恢复后台任务；不存在或不属于当前用户时返回 404。
+    """
 
     snapshot = await owned_run(request, run_id)
     return RunResponse.from_snapshot(snapshot)
@@ -136,7 +152,12 @@ def _encode_sse(event_id: str, event: str, data: object) -> str:
 async def create_stream_run(
     thread_id: str, body: CreateRunRequest, request: Request
 ) -> StreamingResponse:
-    """流式输出 Run 事件，返回agent的完整推理过程"""
+    """提交消息并创建 Run，立即以 SSE 订阅该运行的公开执行事件。
+
+    相当于创建运行与订阅事件的便捷组合；事件包含服务端发布的消息、
+    状态、审批及子任务进度，不代表模型内部的完整推理。
+    断开连接只停止接收，后台 Run 继续执行；取消须调用取消接口。
+    """
 
     # 获取RunManager
     manager = get_run_manager(request)
@@ -192,7 +213,12 @@ async def stream_run(
     request: Request,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
-    """流式输出 Run 事件，返回agent的完整推理过程，也可以用来充好连"""
+    """订阅已有 Run 的 SSE 事件，也用于断线后的重连与历史事件重放。
+
+    Last-Event-ID 指定上次收到的事件游标；不传则使用流服务默认起点。
+    游标对应历史已不可用时发送 gap；心跳保持连接，end 表示流结束。
+    此接口不新建 Run，断开连接不取消运行，连接前校验用户归属。
+    """
 
     manager = get_run_manager(request)
     if run_id:
@@ -235,8 +261,10 @@ async def stream_run(
 
 @router.delete("/runs/{run_id}", response_model=RunResponse)
 async def cancel_run(run_id: str, request: Request) -> RunResponse:
-    """
-    取消正在运行的run的后台任务
+    """请求取消当前用户指定 Run 的后台执行，并返回运行状态。
+
+    DELETE 表示取消执行，不删除数据库中的对话、运行或事件历史；
+    后台任务和审批等待的清理由 RunManager 负责。
     """
     manager = get_run_manager(request)
     await owned_run(request, run_id)

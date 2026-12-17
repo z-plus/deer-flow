@@ -258,6 +258,7 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def auth_page():
+        """返回内置登录页面 HTML，供浏览器访问 Gateway 根路径时使用。"""
         return FileResponse(Path(__file__).resolve().parents[1] / "auth" / "index.html")
 
     app.include_router(auth.router)

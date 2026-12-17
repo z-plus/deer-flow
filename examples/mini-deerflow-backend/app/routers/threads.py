@@ -32,16 +32,23 @@ def store(request):
 
 @router.get("")
 async def list_threads(request: Request):
+    """列出当前用户拥有的对话，供前端侧边栏恢复数据库中的对话目录。"""
     return await store(request).list(current_user(request).id)
 
 
 @router.post("", status_code=201)
 async def create_thread(body: CreateThread, request: Request):
+    """为当前用户创建空对话并返回对话信息；此接口不会启动 Agent。"""
     return await store(request).create(current_user(request).id)
 
 
 @router.post("/import")
 async def import_threads(body: LegacyImport, request: Request):
+    """将旧浏览器对话快照导入当前用户的数据库展示历史。
+
+    导入不恢复 checkpoint、不重启历史任务；清除客户端运行时字段，
+    并由 Store 检查归属及去重，不能通过旧 runId 读取其他人的运行。
+    """
     # 客户端旧快照只能作为展示数据；不能借其 runId 引导服务端读取其他 Run。
     chats = [chat.model_dump() for chat in body.conversations]
     for chat in chats:
@@ -57,6 +64,12 @@ async def import_threads(body: LegacyImport, request: Request):
 
 @router.get("/{thread_id}")
 async def get_thread(thread_id: str, request: Request):
+    """读取当前用户指定对话的详情、展示消息及已保存的 Run 事件。
+
+    thread_id 是对话标识；同时核对 Run 是否仍在当前进程执行，
+    补齐已结束运行的最终状态，并标记失去执行者的未完成记录。
+    不直接返回模型 checkpoint；对话不存在或不属于当前用户时返回 404。
+    """
     user_id = current_user(request).id
     repository = store(request)
     manager = request.app.state.run_manager

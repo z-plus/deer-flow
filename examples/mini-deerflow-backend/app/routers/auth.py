@@ -37,7 +37,10 @@ class DefaultLogin(BaseModel):
 
 @router.get("/options")
 async def options(request: Request, response: Response):
-    """只公开登录页需要的开关，不公开密钥或用户资料。"""
+    """查询登录页功能开关：是否允许注册、是否允许默认 local-user 登录。
+
+    无需登录；只返回公开配置，并禁止浏览器缓存响应。
+    """
     response.headers["Cache-Control"] = "no-store"
     config = request.app.state.auth.config
     return {
@@ -48,6 +51,10 @@ async def options(request: Request, response: Response):
 
 @router.post("/default-login")
 async def default_login(body: DefaultLogin, request: Request, response: Response):
+    """使用配置允许的默认 local-user 身份登录，签发认证和 CSRF Cookie。
+
+    不创建普通账号；开关关闭时返回 403，后续请求仍执行资源归属校验。
+    """
     # 与首次密码登录一样检查 Origin、限流，再签发正常 Cookie/CSRF 对；
     # 之后仍要过身份和 owner 检查，并非对所有 HTTP 请求直接关闭认证。
     limited(request)
@@ -104,6 +111,11 @@ def limited(request):
 
 @router.post("/register", status_code=201)
 async def register(body: Credentials, request: Request, response: Response):
+    """用邮箱和密码注册数据库账号，成功后自动登录并返回公开用户信息。
+
+    服务端校验参数、限制请求频率并保存密码哈希；注册关闭返回 403，
+    账号冲突返回 409，成功返回 201，同时设置认证和 CSRF Cookie。
+    """
     limited(request)
     service = request.app.state.auth
     if not service.config.allow_registration:
@@ -118,6 +130,7 @@ async def register(body: Credentials, request: Request, response: Response):
 
 @router.post("/login")
 async def login(body: Credentials, request: Request, response: Response):
+    """验证邮箱和密码，成功后设置会话 Cookie；凭据错误统一返回 401。"""
     limited(request)
     user = await request.app.state.auth.login(body.email.strip().lower(), body.password)
     if user is None:
@@ -127,12 +140,20 @@ async def login(body: Credentials, request: Request, response: Response):
 
 @router.get("/me")
 async def me(request: Request, response: Response):
+    """查询已认证的当前用户，供前端刷新页面后恢复登录状态。
+
+    身份来自认证中间件，不接受客户端指定 user_id，不返回密码哈希。
+    """
     response.headers["Cache-Control"] = "no-store"
     return current_user(request).public()
 
 
 @router.post("/logout")
 async def logout(request: Request, response: Response):
+    """退出当前浏览器会话，删除认证和 CSRF Cookie。
+
+    不删除账号、对话或 Run，也不撤销已经复制到其他位置的 JWT。
+    """
     # 和生产一致，仅清除当前 Cookie；复制出去的 JWT 不因退出自动撤销。
     # 全部旧会话失效通过改密后的 token_version 校验实现。
     for name in ("access_token", "csrf_token"):
@@ -147,6 +168,10 @@ async def logout(request: Request, response: Response):
 
 @router.post("/change-password")
 async def change_password(body: ChangePassword, request: Request, response: Response):
+    """验证旧密码并更新当前账号密码，递增令牌版本后签发新会话。
+
+    旧版本令牌后续校验失效；默认 local-user 没有密码，不支持此操作。
+    """
     limited(request)
     user = current_user(request)
     if user.id == DEFAULT_USER_ID:
