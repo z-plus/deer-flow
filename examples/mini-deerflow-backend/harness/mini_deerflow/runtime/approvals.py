@@ -46,6 +46,7 @@ class _Record:
 
     payload: dict
     future: asyncio.Future
+    deadline: float = 0.0
     decision: str | None = None
     ready: bool = False
 
@@ -71,15 +72,15 @@ class ApprovalHandle:
         """绑定共享审批服务与当前 Run，中间件无需自行查找 Run 身份。"""
         self.service, self.run_id = service, run_id
 
-    async def ask(self, call):
+    async def ask(self, call, timeout_seconds):
         """异步入口：提交模型生成的工具调用，等待本次调用的批准结果。
 
         call 包含 name、args、id；await 只挂起当前调用，不阻塞 Gateway 循环。
         取消异常保持向上传递，不能将取消误当成批准或普通工具失败。
         """
-        return await self.service.ask(self.run_id, call)
+        return await self.service.ask(self.run_id, call, timeout_seconds)
 
-    def ask_sync(self, call):
+    def ask_sync(self, call, timeout_seconds):
         """供同步工具包装器使用，将审批协程交回 Gateway 所属循环。
 
         例如同步包装器在工作线程运行：该线程不能直接 await，于是通过
@@ -98,7 +99,9 @@ class ApprovalHandle:
             raise RuntimeError("不能在审批循环中同步阻塞，请使用异步 Agent")
         # 同步工具线程也能借用 Gateway 的审批服务。取消 Run 会唤醒等待，
         # 不允许线程在取消后继续执行 handler。
-        receipt = asyncio.run_coroutine_threadsafe(self.ask(call), self.service.loop)
+        receipt = asyncio.run_coroutine_threadsafe(
+            self.ask(call, timeout_seconds), self.service.loop
+        )
         try:
             # receipt 是 concurrent.futures.Future；result() 是阻塞方法。
             # 它不是 asyncio.Future，所以这里不能直接写 await receipt。
@@ -152,7 +155,7 @@ class ApprovalService:
             "approvals": [deepcopy(r.payload) for r in run.records.values() if r.ready],
         }
 
-    async def ask(self, run_id, call):
+    async def ask(self, run_id, call, timeout_seconds):
         """登记并发布一条审批，再在锁外等待决定。
 
         返回 True/False；Run 不再接受审批或等待被取消时抛 CancelledError。
@@ -192,6 +195,7 @@ class ApprovalService:
                 # 先提交待审批记录，再供前端展示；等待时不占数据库 Session。
                 await self.set_status(run_id, RunStatus.WAITING_APPROVAL)
                 await self.bridge.publish(run_id, "approval", deepcopy(payload))
+                record.deadline = self.loop.time() + timeout_seconds
                 record.ready = True
             except BaseException:
                 # 也包含 CancelledError：登记未完成时删除半成品，并原样向上抛。
@@ -199,10 +203,20 @@ class ApprovalService:
                 run.records.pop(approval_id, None)
                 raise
         try:
-            # 外层取消不能提前取消完成通知；finally 负责明确结束审批记录。
-            # shield 不阻止外层取消：调用者仍会收到 CancelledError，只是不让
-            # 取消自动传到共享 Future；下方 _abandon 显式处理这条记录的终态。
-            return await asyncio.shield(record.future)
+            # wait 的超时或取消不会取消共享 Future，终态仍在审批锁内提交。
+            await asyncio.wait(
+                {record.future}, timeout=record.deadline - self.loop.time()
+            )
+            if not record.future.done():
+                async with self.lock:
+                    if not self.accepting(run_id):
+                        raise asyncio.CancelledError
+                    # 截止前已经取得锁的决定可能仍在发布，取得锁后重新核对。
+                    if not record.future.done():
+                        await self._resolve(
+                            run_id, run, record, "reject", reason="timeout"
+                        )
+            return record.future.result()
         finally:
             # 正常批准/拒绝也会走这里，但已决定的记录不会被改成 cancelled。
             # await_drained 保证清理协程被排空，并不负责销毁 Gateway 事件循环。
@@ -243,27 +257,30 @@ class ApprovalService:
                 if record.decision != decision:
                     raise ApprovalConflict("该审批已经作出其他决定")
                 return deepcopy(record.payload)  # 相同决定重试不唤醒第二次。
-            payload = {
-                **record.payload,
-                "status": "approved" if decision == "approve" else "rejected",
-            }
-            # 持久化决定后才唤醒。失败不会执行工具；前端可查询服务快照再重试。
-            await self.bridge.publish(run_id, "approval", payload)
-            # 例如 A/B 两个工具同时待审批：批准 A 后 A 可以继续，但 B 还在
-            # 等待，Run 仍显示 waiting_approval；最后一条得到决定才恢复 running。
-            if not any(
-                r is not record
-                and r.decision is None
-                and r.payload["status"] == "pending"
-                for r in run.records.values()
-            ):
-                await self.set_status(run_id, RunStatus.RUNNING)
-            record.payload = payload
-            record.decision = decision
-            # set_result 让等在 ask() 的协程变为可继续调度，不在这里执行工具。
-            # 拒绝是正常的 False 结果；与 Future.cancel() 代表的取消不同。
-            record.future.set_result(decision == "approve")
-            return deepcopy(payload)
+            # 即使超时协程还在等锁，过期请求也不能取得批准。
+            if self.loop.time() >= record.deadline:
+                raise ApprovalConflict("审批等待已超时")
+            return await self._resolve(run_id, run, record, decision)
+
+    async def _resolve(self, run_id, run, record, decision, *, reason=None):
+        """在审批锁内提交用户决定或超时拒绝，发布事件后才唤醒工具。"""
+        payload = {
+            **record.payload,
+            "status": "approved" if decision == "approve" else "rejected",
+        }
+        if reason is not None:
+            payload["reason"] = reason
+        await self.bridge.publish(run_id, "approval", payload)
+        # 仍有其他工具等待时保留 waiting_approval。
+        if not any(
+            r is not record and r.payload["status"] == "pending"
+            for r in run.records.values()
+        ):
+            await self.set_status(run_id, RunStatus.RUNNING)
+        record.payload = payload
+        record.decision = decision
+        record.future.set_result(decision == "approve")
+        return deepcopy(payload)
 
     async def close_run(self, run_id):
         """Run 结束时释放内存记录，并唤醒所有仍在等待的调用。

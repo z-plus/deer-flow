@@ -120,6 +120,7 @@ class MCPConfig(BaseModel):
 
 
 class ToolApprovalConfig(Settings):
+    timeout_seconds: float = Field(default=300.0, gt=0)
     # 仅可信操作员配置只读例外；未知工具（含未分类 MCP）默认要求人工确认。
     read_only_tools: list[str] = Field(
         default_factory=lambda: [

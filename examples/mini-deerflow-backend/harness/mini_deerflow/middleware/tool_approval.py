@@ -14,9 +14,10 @@ from mini_deerflow.runtime.approvals import APPROVAL_KEY
 
 
 class MainToolApprovalMiddleware(AgentMiddleware):
-    def __init__(self, read_only_tools):
+    def __init__(self, read_only_tools, timeout_seconds):
         super().__init__()
         self.read_only_tools = frozenset(read_only_tools)
+        self.timeout_seconds = timeout_seconds
 
     def _prepare(self, request):
         context = request.runtime.context
@@ -38,7 +39,7 @@ class MainToolApprovalMiddleware(AgentMiddleware):
     @staticmethod
     def _rejected(request):
         return ToolMessage(
-            content="用户拒绝本次工具调用，未执行。请遵守决定，不要通过其他工具绕过。",
+            content="本次工具调用未获批准，未执行。请遵守决定，不要通过其他工具绕过。",
             name=request.tool_call["name"],
             tool_call_id=request.tool_call["id"],
             status="error",
@@ -50,7 +51,7 @@ class MainToolApprovalMiddleware(AgentMiddleware):
         if prepared is None:
             return await handler(request)
         handle, frozen = prepared
-        if not await handle.ask(frozen.tool_call):
+        if not await handle.ask(frozen.tool_call, self.timeout_seconds):
             return self._rejected(frozen)
         return await handler(frozen)
 
@@ -59,6 +60,6 @@ class MainToolApprovalMiddleware(AgentMiddleware):
         if prepared is None:
             return handler(request)
         handle, frozen = prepared
-        if not handle.ask_sync(frozen.tool_call):
+        if not handle.ask_sync(frozen.tool_call, self.timeout_seconds):
             return self._rejected(frozen)
         return handler(frozen)

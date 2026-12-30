@@ -87,6 +87,9 @@ def create_guard_middlewares(
 
         # 只在主图安装且位于工具包装链内侧；Skills/审计先判断，批准也不越权。
         middlewares.append(
-            MainToolApprovalMiddleware(config.tool_approval.read_only_tools)
+            MainToolApprovalMiddleware(
+                config.tool_approval.read_only_tools,
+                config.tool_approval.timeout_seconds,
+            )
         )
     return middlewares

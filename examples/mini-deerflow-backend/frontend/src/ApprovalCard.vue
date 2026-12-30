@@ -5,7 +5,7 @@ const labels = { pending: '等待批准', approved: '已批准', rejected: '已�
 </script>
 <template>
   <details class="approval-card output-block" :class="approval.status" open>
-    <summary><strong>{{ approval.tool_name }}</strong><span>{{ labels[approval.status] }}</span></summary>
+    <summary><strong>{{ approval.tool_name }}</strong><span>{{ approval.reason === 'timeout' ? '超时已拒绝' : labels[approval.status] }}</span></summary>
     <p v-if="approval.status === 'pending'">主 Agent 请求执行以下工具，请核对参数后决定。</p>
     <pre>{{ JSON.stringify(approval.args, null, 2) }}</pre>
     <div v-if="approval.status === 'pending' && live" class="approval-actions">
