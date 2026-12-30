@@ -16,6 +16,7 @@ memory.enabled 默认 false，启用后重启；现有主工具审批继续生�
 
 主 Agent 已接入 [工具审批](docs/review/main-tool-approval.md)：请求批准/帮我批准，
 写工具参数卡片、批准/拒绝、刷新恢复与等待时停止。子 Agent 本轮不审批。
+每次人工审批默认等待 300 秒。可在 `config.yaml` 设置 `tool_approval.timeout_seconds`，后续 Run 使用新值。超时自动拒绝，迟到的批准返回 HTTP 409。
 这是活跃进程等待，不支持服务重启后续跑审批；历史请求会失效。
 
 第十二阶段第一课已同步：[可信身份与资源所有权](docs/teaching/stage-12-trusted-identity.md)。

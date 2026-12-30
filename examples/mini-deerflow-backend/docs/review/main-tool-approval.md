@@ -62,8 +62,13 @@ ApprovalHandle 放在本次运行 context，不放 checkpoint，也不复制给�
 
 ```yaml
 tool_approval:
+  timeout_seconds: 300
   read_only_tools: [add, multiply, division, read_file, ls, glob]
 ```
+
+`timeout_seconds` 必须为有限正数，省略时默认 300 秒，修改配置后对后续 Run 生效。每条审批从发布 pending 事件后独立计时。超时发布 `status: rejected`、`reason: timeout`，返回配对的拒绝 ToolMessage，Agent 继续运行。审批服务在同一把锁内检查单调时钟的截止时间，即使超时协程尚未取得锁，迟到的批准也返回 HTTP 409。
+
+生产仓库中的工作流扩展也在活跃 Run 上串行提交人工决定，参见 [lifecycle.py](../../../deerflow-extension-workflows/deerflow_extension_workflows/lifecycle.py) 的 `apply_control`。Mini 的等待发生在主图的工具调用中，延用原协程和 Future 来继续执行。
 
 未列出的已注册工具默认需要审批，包括未分类 MCP。bash 也默认需要审批。只读例外名单不是工具权限白名单；只有可信操作员配置，不接受模型或 HTTP 请求扩展。
 

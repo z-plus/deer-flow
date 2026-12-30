@@ -17,6 +17,7 @@ memory 配置使用启动快照。主图采集与冻结用户级 HumanMessage，
 RunManager 创建 ApprovalHandle 注入主 context，request/auto 模式固定到本次运行；
 只读例外由 tool_approval 配置，task 明确不审批。ApprovalService 先发布决定再唤醒，
 绑定准确参数副本/fingerprint 与 owner。waiting_approval 保持活跃，不发 completed/end；
+每条审批发布 pending 后用单调时钟计时，期限取自 Run 的配置快照。超时经同一把锁提交拒绝，审批接口核对截止时间。
 停止/关闭时取消等待并排空。仅当前进程可决定，重启不重放业务，历史卡片失效。
 原 Skills、审计、路径、读后写、预算保护保留，详见 docs/review/main-tool-approval.md。
 

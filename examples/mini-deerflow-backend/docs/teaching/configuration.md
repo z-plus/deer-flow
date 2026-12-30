@@ -9,7 +9,8 @@ watermark_max_keys、max_facts、fact_confidence_threshold、max_injection_token
 使用 scripts/migrate_teaching_memory.py 验证备份后显式迁移。源码来源与当前闭环见
 [长期记忆讲义](stage-12-long-term-memory.md)。记忆不随 database.backend 切换；用户目录复用 identity_key(user_id)，文件位于其 memory 子目录。
 
-主工具审批：tool_approval.read_only_tools 配置只读例外，未知注册工具/MCP 默认
+主工具审批：`tool_approval.timeout_seconds` 默认 300 秒，必须是有限正数。每次 Run 读取配置快照，独立为每条人工审批计时。超时按拒绝处理。
+`tool_approval.read_only_tools` 配置只读例外，未知注册工具/MCP 默认
 需要审批。每次 Run 的 approval_mode=request/auto 由创建请求固定；子 Agent
 不接入本轮审批。流程与生命周期见 [工具审批讲义](../review/main-tool-approval.md)。
 

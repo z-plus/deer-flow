@@ -157,6 +157,69 @@ def test_actual_write_only_after_exact_owner_decision(monkeypatch, tmp_path, dec
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("queued_decision", [False, True])
+def test_timeout_rejects_write_and_late_approval(monkeypatch, tmp_path, queued_decision):
+    gateway, config = setup(monkeypatch, tmp_path)
+    model = ToolAwareFakeModel(
+        responses=[
+            ai(
+                "write_file",
+                {"path": "/mnt/user-data/workspace/a.txt", "content": "never"},
+            ),
+            ai(),
+        ]
+    )
+    monkeypatch.setattr(gateway, "create_chat_model", lambda **_: model)
+
+    async def run():
+        app = gateway.create_app()
+        async with gateway.lifespan(app), browser(app) as client:
+            # 启动后修改配置，验证新 Run 从选图边界取得超时。
+            config.tool_approval.timeout_seconds = 0.5
+            user = await account(client)
+            tid = (await client.post("/api/threads", json={})).json()["id"]
+            created = await client.post(
+                f"/api/threads/{tid}/runs", json={"message": "创建文件"}
+            )
+            assert created.status_code == 202, created.text
+            rid = created.json()["run_id"]
+            approval = (await pending(app, rid))[0]
+            url = f"/api/runs/{rid}/approvals/{approval['approval_id']}"
+            body = {"decision": "approve", "fingerprint": approval["fingerprint"]}
+            if queued_decision:
+                service = app.state.run_manager.approvals
+                record = service.runs[rid].records[approval["approval_id"]]
+                deciding = asyncio.Event()
+                decide = service.decide
+
+                async def observed_decide(*args):
+                    deciding.set()
+                    return await decide(*args)
+
+                monkeypatch.setattr(service, "decide", observed_decide)
+                # 让 HTTP 决定先排队抢锁，释放时已经超过截止时间。
+                async with service.lock:
+                    approval_request = asyncio.create_task(client.post(url, json=body))
+                    await asyncio.wait_for(deciding.wait(), 2)
+                    await asyncio.sleep(record.deadline - service.loop.time() + 0.05)
+                late = await approval_request
+                assert late.status_code == 409
+                assert late.json()["detail"] == "审批等待已超时"
+            await finish(app)
+            assert (
+                await app.state.run_manager.get_run(rid)
+            ).status.value == "completed"
+            history = await app.state.conversation_store.history(rid)
+            decisions = [e["data"] for e in history if e["event"] == "approval"]
+            assert [row["status"] for row in decisions] == ["pending", "rejected"]
+            assert decisions[-1]["reason"] == "timeout"
+            late = await client.post(url, json=body)
+            assert late.status_code == 409
+            assert not (workspace(config, user["id"], tid) / "a.txt").exists()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("ending", ["cancel", "shutdown"])
 def test_waiting_approval_cancel_and_shutdown_do_not_write(
     monkeypatch, tmp_path, ending
